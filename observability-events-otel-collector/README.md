@@ -607,6 +607,15 @@ make unit-test     # processor unit tests
 make docker-build  # container image (override DOCKER=... for a nerdctl wrapper)
 ```
 
+## OpenRiti
+
+OpenChoreo is now OpenRiti. OpenRiti labels workloads with `openriti.dev/` keys instead of `openchoreo.dev/`, and installs its planes in `openriti-*` namespaces. The collector copies every label of an event's involved object by default, so events from an OpenRiti installation carry the `openriti.dev/` labels with no change to this module.
+
+- **Label allow-list.** If you set `enrichment.labels.include`, add the `openriti.dev/` counterpart of each `openchoreo.dev/` key in it, such as `openriti.dev/component` next to `openchoreo.dev/component`. Keep the old keys while workloads still carry them.
+- **OpenSearch backend.** The `k8s-events-*` index template comes from the `observability-logs-opensearch` module, and is not dynamic: events are filtered by the labels that template maps. Use a version of that module that maps the `openriti.dev/` labels, as described in its `OpenRiti` section.
+- **Installing on OpenRiti.** Install the module in `openriti-observability-plane`, next to the logs module, in place of `openchoreo-observability-plane` in the commands above.
+- **Migrating from OpenChoreo.** `openriti-migrate relocate observability-plane` leaves this module in `openchoreo-observability-plane`, where it keeps writing to the same OpenSearch. There is nothing to change, unless you set an allow-list.
+
 ## Compatibility
 
 > **Note:** The chart version in the install commands targets the development
