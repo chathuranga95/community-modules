@@ -22,11 +22,20 @@ func TestQueryMetrics_ReleaseLineHeader(t *testing.T) {
 	for name, tt := range map[string]struct {
 		line     *string
 		allLines *bool
-		want     string
+		want     []string
 	}{
-		"one line":   {line: strPtr(lineUID), want: `label_openchoreo_dev_release_line_uid="` + lineUID + `"`},
-		"every line": {allLines: &allLines, want: `label_openchoreo_dev_release_line_component_uid="comp-uid"`},
-		"main line":  {want: `label_openchoreo_dev_component_uid="comp-uid",label_openchoreo_dev_release_line_uid=""`},
+		"one line": {line: strPtr(lineUID), want: []string{
+			`label_openriti_dev_release_line_uid="` + lineUID + `"`,
+			`label_openchoreo_dev_release_line_uid="` + lineUID + `"`,
+		}},
+		"every line": {allLines: &allLines, want: []string{
+			`label_openriti_dev_release_line_component_uid="comp-uid"`,
+			`label_openchoreo_dev_release_line_component_uid="comp-uid"`,
+		}},
+		"main line": {want: []string{
+			`label_openriti_dev_component_uid="comp-uid",label_openriti_dev_release_line_uid="",label_openchoreo_dev_release_line_uid=""`,
+			`label_openchoreo_dev_component_uid="comp-uid",label_openchoreo_dev_release_line_uid="",label_openriti_dev_release_line_uid=""`,
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
@@ -64,8 +73,10 @@ func TestQueryMetrics_ReleaseLineHeader(t *testing.T) {
 			}
 
 			for _, q := range queries {
-				if !strings.Contains(q, tt.want) {
-					t.Errorf("query without %s: %s", tt.want, q)
+				for _, want := range tt.want {
+					if !strings.Contains(q, want) {
+						t.Errorf("query without %s: %s", want, q)
+					}
 				}
 			}
 			if got := w.Header().Get(releaseLineAppliedHeader); got != "true" {

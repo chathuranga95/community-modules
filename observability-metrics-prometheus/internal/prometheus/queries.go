@@ -5,24 +5,36 @@ package prometheus
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
-// Kubernetes label constants used for Prometheus metric label filtering.
+// Workload label keys, without their prefix.
 const (
-	LabelComponentUID   = "openchoreo.dev/component-uid"
-	LabelProjectUID     = "openchoreo.dev/project-uid"
-	LabelEnvironmentUID = "openchoreo.dev/environment-uid"
-	LabelReleaseLineUID = "openchoreo.dev/release-line-uid"
+	LabelComponentUID   = "component-uid"
+	LabelProjectUID     = "project-uid"
+	LabelEnvironmentUID = "environment-uid"
+	LabelReleaseLineUID = "release-line-uid"
 	// LabelReleaseLineComponentUID is the component UID on a release line's pods, which don't
 	// carry LabelComponentUID.
-	LabelReleaseLineComponentUID = "openchoreo.dev/release-line-component-uid"
-	LabelResourceUID             = "openchoreo.dev/resource-uid"
-	LabelNamespace               = "openchoreo.dev/namespace"
-	LabelComponent               = "openchoreo.dev/component"
-	LabelProject                 = "openchoreo.dev/project"
-	LabelEnvironment             = "openchoreo.dev/environment"
+	LabelReleaseLineComponentUID = "release-line-component-uid"
+	LabelResourceUID             = "resource-uid"
+	LabelNamespace               = "namespace"
+	LabelComponent               = "component"
+	LabelProject                 = "project"
+	LabelEnvironment             = "environment"
 )
+
+const (
+	// LabelPrefix is the prefix OpenRiti labels workloads under.
+	LabelPrefix = "openriti.dev/"
+	// LegacyLabelPrefix is the prefix OpenChoreo labels workloads under. A migrated installation
+	// carries both until it drops this one.
+	LegacyLabelPrefix = "openchoreo.dev/"
+)
+
+// labelPrefixes are the prefixes a workload label key is matched under, the preferred one first.
+var labelPrefixes = []string{LabelPrefix, LegacyLabelPrefix}
 
 // prometheusLabelName converts a Kubernetes label name to a Prometheus metric label name.
 // e.g., "openchoreo.dev/component-uid" becomes "label_openchoreo_dev_component_uid"
@@ -33,47 +45,106 @@ func prometheusLabelName(kubernetesLabel string) string {
 	return "label_" + label
 }
 
+// LabelNames returns the Prometheus label names of a workload label key, the preferred one first.
+func LabelNames(key string) []string {
+	names := make([]string, len(labelPrefixes))
+	for i, prefix := range labelPrefixes {
+		names[i] = prometheusLabelName(prefix + key)
+	}
+	return names
+}
+
+// joinLabelName is the label a workload label key's value is carried under after a kube_pod_labels
+// join: the key's OpenChoreo label name, whichever prefix the pod carries the key under.
+func joinLabelName(key string) string {
+	return prometheusLabelName(LegacyLabelPrefix + key)
+}
+
+// matcher matches a workload label key under the prefix of a kube_pod_labels selector. A matcher
+// for an empty value matches pods that carry the key under neither prefix.
+type matcher struct {
+	key, op, value string
+}
+
+func labelEquals(key, value string) matcher { return matcher{key: key, op: "=", value: value} }
+
+func labelSet(key string) matcher { return matcher{key: key, op: "!=", value: ""} }
+
+func labelUnset(key string) matcher { return labelEquals(key, "") }
+
+// selector is the kube_pod_labels selector of matchers under prefix.
+func selector(prefix string, matchers []matcher) string {
+	parts := []string{`job="kube-state-metrics"`}
+	for _, m := range matchers {
+		parts = append(parts, fmt.Sprintf("%s%s%q", prometheusLabelName(prefix+m.key), m.op, m.value))
+		if m.op != "=" || m.value != "" {
+			continue
+		}
+		for _, other := range labelPrefixes {
+			if other != prefix {
+				parts = append(parts, fmt.Sprintf("%s=%q", prometheusLabelName(other+m.key), ""))
+			}
+		}
+	}
+	return "kube_pod_labels{" + strings.Join(parts, ",") + "}"
+}
+
 // BuildPodLabels builds the kube_pod_labels selector a query joins on to pick a scope's pods.
 // IDs that are empty are not matched on; the namespace is always matched.
 //
 // The component UID alone keeps the main line's pods, which carry no release line label. A release
 // line's pods carry the component UID under another label than the main line's, so allLines covers
-// every line, as a union of two selectors. A release line matches on its UID alone.
+// every line, as a union of two scopes. A release line matches on its UID alone.
 func BuildPodLabels(namespace, componentUID, projectUID, environmentUID, releaseLineUID string, allLines bool) string {
-	base := fmt.Sprintf("%s=%q", prometheusLabelName(LabelNamespace), namespace)
+	base := []matcher{labelEquals(LabelNamespace, namespace)}
 	if projectUID != "" {
-		base = fmt.Sprintf("%s,%s=%q", base, prometheusLabelName(LabelProjectUID), projectUID)
+		base = append(base, labelEquals(LabelProjectUID, projectUID))
 	}
 	if environmentUID != "" {
-		base = fmt.Sprintf("%s,%s=%q", base, prometheusLabelName(LabelEnvironmentUID), environmentUID)
+		base = append(base, labelEquals(LabelEnvironmentUID, environmentUID))
 	}
-	return podLabelsExpr(lineScopeMatchers(base, componentUID, releaseLineUID, allLines))
+	return podLabelsExpr(lineScopeMatchers(base, componentUID, releaseLineUID, allLines),
+		scopeKeys(componentUID, projectUID, environmentUID)...)
 }
 
 // lineScopeMatchers returns one matcher list per kube_pod_labels selector of a component's line scope.
-func lineScopeMatchers(base, componentUID, releaseLineUID string, allLines bool) []string {
+func lineScopeMatchers(base []matcher, componentUID, releaseLineUID string, allLines bool) [][]matcher {
 	switch {
 	case releaseLineUID != "":
-		return []string{fmt.Sprintf("%s,%s=%q", base, prometheusLabelName(LabelReleaseLineUID), releaseLineUID)}
+		return [][]matcher{slices.Concat(base, []matcher{labelEquals(LabelReleaseLineUID, releaseLineUID)})}
 	case componentUID == "":
-		return []string{base}
+		return [][]matcher{base}
 	case allLines:
-		return []string{
-			fmt.Sprintf("%s,%s=%q", base, prometheusLabelName(LabelComponentUID), componentUID),
-			fmt.Sprintf("%s,%s=%q", base, prometheusLabelName(LabelReleaseLineComponentUID), componentUID),
+		return [][]matcher{
+			slices.Concat(base, []matcher{labelEquals(LabelComponentUID, componentUID)}),
+			slices.Concat(base, []matcher{labelEquals(LabelReleaseLineComponentUID, componentUID)}),
 		}
 	}
-	return []string{fmt.Sprintf(`%s,%s=%q,%s=""`, base,
-		prometheusLabelName(LabelComponentUID), componentUID, prometheusLabelName(LabelReleaseLineUID))}
+	return [][]matcher{slices.Concat(base, []matcher{
+		labelEquals(LabelComponentUID, componentUID), labelUnset(LabelReleaseLineUID),
+	})}
 }
 
-// podLabelsExpr is a kube_pod_labels selector per matcher list, joined with or, with one series per pod.
-func podLabelsExpr(matchers []string) string {
-	selectors := make([]string, len(matchers))
-	for i, m := range matchers {
-		selectors[i] = fmt.Sprintf(`kube_pod_labels{job="kube-state-metrics",%s}`, m)
+// podLabelsExpr is the kube_pod_labels series of the pods any of scopes matches, one per pod, with
+// the values of keys under their join label names.
+//
+// Each scope is selected under each prefix and the selectors are joined with or. A pod labelled
+// under both prefixes is one kube_pod_labels series, which every selector that matches it returns,
+// so it is kept once. The join labels are filled in after onePerPod, as two series of one pod
+// could otherwise end with the same label set.
+func podLabelsExpr(scopes [][]matcher, keys ...string) string {
+	selectors := make([]string, 0, len(labelPrefixes)*len(scopes))
+	for _, prefix := range labelPrefixes {
+		for _, scope := range scopes {
+			selectors = append(selectors, selector(prefix, scope))
+		}
 	}
-	return onePerPod(strings.Join(selectors, " or "))
+	expr := onePerPod(strings.Join(selectors, " or "))
+	for _, key := range keys {
+		expr = fmt.Sprintf(`label_replace(%s, %q, "$1", %q, "(.+)")`,
+			expr, joinLabelName(key), prometheusLabelName(LabelPrefix+key))
+	}
+	return expr
 }
 
 // onePerPod keeps one kube_pod_labels series per pod, so a join on it stays many-to-one when
@@ -93,20 +164,35 @@ func perContainerOnNode(expr string) string {
 	return fmt.Sprintf("max by (namespace, pod, container, node) (%s)", expr)
 }
 
+// scopeKeys returns the workload label keys of whichever of componentUID, projectUID, and
+// environmentUID are non-empty.
+func scopeKeys(componentUID, projectUID, environmentUID string) []string {
+	keys := make([]string, 0, 3)
+	if componentUID != "" {
+		keys = append(keys, LabelComponentUID)
+	}
+	if projectUID != "" {
+		keys = append(keys, LabelProjectUID)
+	}
+	if environmentUID != "" {
+		keys = append(keys, LabelEnvironmentUID)
+	}
+	return keys
+}
+
+// joinLabelNames returns the join label names of keys.
+func joinLabelNames(keys ...string) []string {
+	names := make([]string, len(keys))
+	for i, key := range keys {
+		names[i] = joinLabelName(key)
+	}
+	return names
+}
+
 // BuildScopeLabelNames returns the Prometheus label names for whichever of
 // componentUID, projectUID, and environmentUID are non-empty.
 func BuildScopeLabelNames(componentUID, projectUID, environmentUID string) []string {
-	scopeLabels := make([]string, 0, 3)
-	if componentUID != "" {
-		scopeLabels = append(scopeLabels, prometheusLabelName(LabelComponentUID))
-	}
-	if projectUID != "" {
-		scopeLabels = append(scopeLabels, prometheusLabelName(LabelProjectUID))
-	}
-	if environmentUID != "" {
-		scopeLabels = append(scopeLabels, prometheusLabelName(LabelEnvironmentUID))
-	}
-	return scopeLabels
+	return joinLabelNames(scopeKeys(componentUID, projectUID, environmentUID)...)
 }
 
 // BuildSumByClause builds the label list for a PromQL "sum by (...)" clause.
@@ -138,28 +224,28 @@ func BuildGroupLeftClause(scopeLabels []string) string {
 
 // BuildResourcePodLabels builds the kube_pod_labels selector of one Resource's pods in one environment.
 func BuildResourcePodLabels(namespace, resourceUID, projectUID, environmentUID string) string {
-	return podLabelsExpr([]string{fmt.Sprintf("%s=%q,%s=%q,%s=%q,%s=%q",
-		prometheusLabelName(LabelNamespace), namespace,
-		prometheusLabelName(LabelProjectUID), projectUID,
-		prometheusLabelName(LabelResourceUID), resourceUID,
-		prometheusLabelName(LabelEnvironmentUID), environmentUID)})
+	return podLabelsExpr([][]matcher{{
+		labelEquals(LabelNamespace, namespace),
+		labelEquals(LabelProjectUID, projectUID),
+		labelEquals(LabelResourceUID, resourceUID),
+		labelEquals(LabelEnvironmentUID, environmentUID),
+	}}, resourceScopeKeys...)
 }
+
+// resourceScopeKeys are the workload label keys a Resource's metrics are grouped by.
+var resourceScopeKeys = []string{LabelResourceUID, LabelProjectUID, LabelEnvironmentUID}
 
 // ResourceScopeLabelNames returns the Prometheus label names a Resource's metrics are grouped by.
 func ResourceScopeLabelNames() []string {
-	return []string{
-		prometheusLabelName(LabelResourceUID),
-		prometheusLabelName(LabelProjectUID),
-		prometheusLabelName(LabelEnvironmentUID),
-	}
+	return joinLabelNames(resourceScopeKeys...)
 }
 
 // BuildComponentPodLabels builds the kube_pod_labels selector of an alert rule's component and
 // release line, without the namespace. An empty release line is the component's main line only.
 func BuildComponentPodLabels(componentUID, projectUID, environmentUID, releaseLineUID string) string {
-	base := fmt.Sprintf(`%s=%q,%s=%q`,
-		prometheusLabelName(LabelProjectUID), projectUID, prometheusLabelName(LabelEnvironmentUID), environmentUID)
-	return podLabelsExpr(lineScopeMatchers(base, componentUID, releaseLineUID, false))
+	base := []matcher{labelEquals(LabelProjectUID, projectUID), labelEquals(LabelEnvironmentUID, environmentUID)}
+	return podLabelsExpr(lineScopeMatchers(base, componentUID, releaseLineUID, false),
+		LabelComponentUID, LabelProjectUID, LabelEnvironmentUID)
 }
 
 // ----------------------------
@@ -330,23 +416,21 @@ const (
 	RuntimeTopologyDstComponentUIDLabel  = "dst_component_uid"
 )
 
+// LabelFilter selects the pods of runtime topology queries.
+type LabelFilter []matcher
+
 // BuildRuntimeTopologyLabelFilter builds a Prometheus label filter for runtime
 // topology queries using UID labels.
-func BuildRuntimeTopologyLabelFilter(namespace, componentUID, projectUID, environmentUID string) string {
-	namespaceLabel := prometheusLabelName(LabelNamespace)
-	componentLabel := prometheusLabelName(LabelComponentUID)
-	projectLabel := prometheusLabelName(LabelProjectUID)
-	environmentLabel := prometheusLabelName(LabelEnvironmentUID)
-
-	filter := fmt.Sprintf("%s=%q", namespaceLabel, namespace)
+func BuildRuntimeTopologyLabelFilter(namespace, componentUID, projectUID, environmentUID string) LabelFilter {
+	filter := LabelFilter{labelEquals(LabelNamespace, namespace)}
 	if componentUID != "" {
-		filter = fmt.Sprintf("%s,%s=%q", filter, componentLabel, componentUID)
+		filter = append(filter, labelEquals(LabelComponentUID, componentUID))
 	}
 	if projectUID != "" {
-		filter = fmt.Sprintf("%s,%s=%q", filter, projectLabel, projectUID)
+		filter = append(filter, labelEquals(LabelProjectUID, projectUID))
 	}
 	if environmentUID != "" {
-		filter = fmt.Sprintf("%s,%s=%q", filter, environmentLabel, environmentUID)
+		filter = append(filter, labelEquals(LabelEnvironmentUID, environmentUID))
 	}
 	return filter
 }
@@ -356,11 +440,11 @@ func BuildRuntimeTopologyLabelFilter(namespace, componentUID, projectUID, enviro
 // `side` is either "source" or "destination". The resulting series carries
 // both a name label (`outputNameLabel`) and a UID label (`outputUIDLabel`)
 // for the OpenChoreo component.
-func buildHubblePodMappingExprWithSide(side, outputNameLabel, outputUIDLabel, labelFilter string) string {
+func buildHubblePodMappingExprWithSide(side, outputNameLabel, outputUIDLabel string, labelFilter LabelFilter) string {
 	nsLabel := side + "_namespace"
 	podLabel := side + "_pod"
-	componentNameLabel := prometheusLabelName(LabelComponent)
-	componentUIDLabel := prometheusLabelName(LabelComponentUID)
+	componentNameLabel := joinLabelName(LabelComponent)
+	componentUIDLabel := joinLabelName(LabelComponentUID)
 	return withReleaseLineComponentUID(fmt.Sprintf(`label_replace(
             label_replace(
                 label_replace(
@@ -379,18 +463,18 @@ func buildHubblePodMappingExprWithSide(side, outputNameLabel, outputUIDLabel, la
 // componentPodLabelsExpr is the kube_pod_labels selector of labelFilter, one series per pod, kept to
 // series that carry a component UID. A kube-state-metrics that doesn't export the release line labels
 // gives a release line pod a series without one, and the topology mapping needs it.
-func componentPodLabelsExpr(labelFilter string) string {
-	return podLabelsExpr([]string{
-		fmt.Sprintf(`%s,%s!=""`, labelFilter, prometheusLabelName(LabelComponentUID)),
-		fmt.Sprintf(`%s,%s!=""`, labelFilter, prometheusLabelName(LabelReleaseLineComponentUID)),
-	})
+func componentPodLabelsExpr(labelFilter LabelFilter) string {
+	return podLabelsExpr([][]matcher{
+		slices.Concat(labelFilter, []matcher{labelSet(LabelComponentUID)}),
+		slices.Concat(labelFilter, []matcher{labelSet(LabelReleaseLineComponentUID)}),
+	}, LabelComponent, LabelComponentUID, LabelReleaseLineComponentUID)
 }
 
 // withReleaseLineComponentUID fills outputUIDLabel of a release line pod's series, which has no
 // component UID label, from the label that carries it on release line pods.
 func withReleaseLineComponentUID(expr, outputUIDLabel string) string {
 	return fmt.Sprintf(`label_replace(%s, "%s", "$1", "%s", "(.+)")`,
-		expr, outputUIDLabel, prometheusLabelName(LabelReleaseLineComponentUID))
+		expr, outputUIDLabel, joinLabelName(LabelReleaseLineComponentUID))
 }
 
 // buildRuntimeTopologyIncreaseQuery builds a PromQL sum-by expression that
@@ -398,7 +482,7 @@ func withReleaseLineComponentUID(expr, outputUIDLabel string) string {
 // (src_component, dst_component, src_component_uid, dst_component_uid).
 // extraMatcher is an optional additional Hubble label selector.
 // duration must be a valid PromQL duration string (e.g. "3600s").
-func buildRuntimeTopologyIncreaseQuery(metric, extraMatcher, labelFilter, duration string) string {
+func buildRuntimeTopologyIncreaseQuery(metric, extraMatcher string, labelFilter LabelFilter, duration string) string {
 	src := RuntimeTopologySrcComponentNameLabel
 	dst := RuntimeTopologyDstComponentNameLabel
 	srcUID := RuntimeTopologySrcComponentUIDLabel
@@ -422,14 +506,14 @@ func buildRuntimeTopologyIncreaseQuery(metric, extraMatcher, labelFilter, durati
 // BuildRuntimeTopologyComponentEdgeRequestCountQuery builds a PromQL instant query
 // returning the total HTTP request count per (src_component_uid, dst_component_uid)
 // edge over the given duration window.
-func BuildRuntimeTopologyComponentEdgeRequestCountQuery(duration, labelFilter string) string {
+func BuildRuntimeTopologyComponentEdgeRequestCountQuery(duration string, labelFilter LabelFilter) string {
 	return buildRuntimeTopologyIncreaseQuery("hubble_http_requests_total", "", labelFilter, duration) + "\n    > 0"
 }
 
 // BuildRuntimeTopologyComponentEdgeErrorCountQuery builds a PromQL instant query
 // returning the total 4xx/5xx error count per (src_component_uid, dst_component_uid)
 // edge over the given duration window.
-func BuildRuntimeTopologyComponentEdgeErrorCountQuery(duration, labelFilter string) string {
+func BuildRuntimeTopologyComponentEdgeErrorCountQuery(duration string, labelFilter LabelFilter) string {
 	return buildRuntimeTopologyIncreaseQuery(
 		"hubble_http_requests_total", `,status=~"^[45]..?$"`, labelFilter, duration,
 	) + "\n    > 0"
@@ -438,7 +522,7 @@ func BuildRuntimeTopologyComponentEdgeErrorCountQuery(duration, labelFilter stri
 // BuildRuntimeTopologyComponentEdgeMeanLatencyQuery builds a PromQL instant query
 // for mean HTTP request latency per (src_component_uid, dst_component_uid) edge
 // over the given duration window. Result is in seconds.
-func BuildRuntimeTopologyComponentEdgeMeanLatencyQuery(duration, labelFilter string) string {
+func BuildRuntimeTopologyComponentEdgeMeanLatencyQuery(duration string, labelFilter LabelFilter) string {
 	durationSum := buildRuntimeTopologyIncreaseQuery("hubble_http_request_duration_seconds_sum", "", labelFilter, duration)
 	requestCount := buildRuntimeTopologyIncreaseQuery("hubble_http_requests_total", "", labelFilter, duration)
 	return fmt.Sprintf("(%s\n    /\n%s)\n    >= 0", durationSum, requestCount)
@@ -446,7 +530,7 @@ func BuildRuntimeTopologyComponentEdgeMeanLatencyQuery(duration, labelFilter str
 
 // buildRuntimeTopologyBucketQuery returns the histogram bucket increase expression
 // keyed by (src_component, dst_component, src_component_uid, dst_component_uid, le).
-func buildRuntimeTopologyBucketQuery(duration, labelFilter string) string {
+func buildRuntimeTopologyBucketQuery(duration string, labelFilter LabelFilter) string {
 	src := RuntimeTopologySrcComponentNameLabel
 	dst := RuntimeTopologyDstComponentNameLabel
 	srcUID := RuntimeTopologySrcComponentUIDLabel
@@ -469,6 +553,6 @@ func buildRuntimeTopologyBucketQuery(duration, labelFilter string) string {
 // BuildRuntimeTopologyComponentEdgeLatencyPercentileQuery builds a PromQL instant
 // query using histogram_quantile for the given quantile (e.g. "0.5", "0.9", "0.99")
 // over the given duration window. Result is in seconds.
-func BuildRuntimeTopologyComponentEdgeLatencyPercentileQuery(quantile, duration, labelFilter string) string {
+func BuildRuntimeTopologyComponentEdgeLatencyPercentileQuery(quantile, duration string, labelFilter LabelFilter) string {
 	return fmt.Sprintf("histogram_quantile(%s,\n%s)\n    >= 0", quantile, buildRuntimeTopologyBucketQuery(duration, labelFilter))
 }

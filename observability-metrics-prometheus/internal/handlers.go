@@ -814,14 +814,14 @@ func mapPrometheusRuleToAlertRuleResponse(pr *monitoringv1.PrometheusRule, ruleN
 	// A rule synced before the annotation existed falls back to its expression, which names the
 	// component unless the rule is a release line's.
 	componentUID := cmp.Or(rule.Annotations[prometheus.ComponentUIDAnnotation],
-		extractPromLabelValue(expr, "label_openchoreo_dev_component_uid"))
+		extractWorkloadLabelValue(expr, prometheus.LabelComponentUID))
 	if uid := parseUUID(componentUID); uid != nil {
 		resp.Metadata.ComponentUid = uid
 	}
-	if uid := parseUUID(extractPromLabelValue(expr, "label_openchoreo_dev_project_uid")); uid != nil {
+	if uid := parseUUID(extractWorkloadLabelValue(expr, prometheus.LabelProjectUID)); uid != nil {
 		resp.Metadata.ProjectUid = uid
 	}
-	if uid := parseUUID(extractPromLabelValue(expr, "label_openchoreo_dev_environment_uid")); uid != nil {
+	if uid := parseUUID(extractWorkloadLabelValue(expr, prometheus.LabelEnvironmentUID)); uid != nil {
 		resp.Metadata.EnvironmentUid = uid
 	}
 
@@ -863,6 +863,17 @@ func mapPrometheusRuleToAlertRuleResponse(pr *monitoringv1.PrometheusRule, ruleN
 	}
 
 	return resp, nil
+}
+
+// extractWorkloadLabelValue returns the value an alert expression matches a workload label key on,
+// from its openriti.dev/ label when the expression matches that one, else from its openchoreo.dev/ one.
+func extractWorkloadLabelValue(expr, key string) string {
+	for _, name := range prometheus.LabelNames(key) {
+		if value := extractPromLabelValue(expr, name); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func extractPromLabelValue(expr, labelName string) string {
@@ -1098,7 +1109,7 @@ func (h *MetricsHandler) QueryRuntimeTopology(
 
 	type runtimeTopologyQuerySpec struct {
 		name      string
-		queryFn   func(string) string
+		queryFn   func(prometheus.LabelFilter) string
 		dest      *map[edgeKey]float64
 		namesDest *map[edgeKey]edgeNames // only set for the request-count query
 	}
@@ -1116,22 +1127,22 @@ func (h *MetricsHandler) QueryRuntimeTopology(
 	)
 
 	queries := []runtimeTopologyQuerySpec{
-		{"requestCount", func(f string) string {
+		{"requestCount", func(f prometheus.LabelFilter) string {
 			return prometheus.BuildRuntimeTopologyComponentEdgeRequestCountQuery(durationStr, f)
 		}, &requestCountMap, &namesMap},
-		{"errorCount", func(f string) string {
+		{"errorCount", func(f prometheus.LabelFilter) string {
 			return prometheus.BuildRuntimeTopologyComponentEdgeErrorCountQuery(durationStr, f)
 		}, &errorCountMap, nil},
-		{"avgLatency", func(f string) string {
+		{"avgLatency", func(f prometheus.LabelFilter) string {
 			return prometheus.BuildRuntimeTopologyComponentEdgeMeanLatencyQuery(durationStr, f)
 		}, &avgLatencyMap, nil},
-		{"p50Latency", func(f string) string {
+		{"p50Latency", func(f prometheus.LabelFilter) string {
 			return prometheus.BuildRuntimeTopologyComponentEdgeLatencyPercentileQuery("0.5", durationStr, f)
 		}, &p50LatencyMap, nil},
-		{"p90Latency", func(f string) string {
+		{"p90Latency", func(f prometheus.LabelFilter) string {
 			return prometheus.BuildRuntimeTopologyComponentEdgeLatencyPercentileQuery("0.9", durationStr, f)
 		}, &p90LatencyMap, nil},
-		{"p99Latency", func(f string) string {
+		{"p99Latency", func(f prometheus.LabelFilter) string {
 			return prometheus.BuildRuntimeTopologyComponentEdgeLatencyPercentileQuery("0.99", durationStr, f)
 		}, &p99LatencyMap, nil},
 	}

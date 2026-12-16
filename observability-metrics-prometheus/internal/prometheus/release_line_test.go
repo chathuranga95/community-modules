@@ -48,7 +48,7 @@ func TestBuildAlertExpression_ReleaseLine(t *testing.T) {
 }
 
 func TestRuntimeTopologyMapping_ReleaseLineComponentUID(t *testing.T) {
-	expr := buildHubblePodMappingExprWithSide("source", "src_component", "src_component_uid", `label_openchoreo_dev_namespace="ns"`)
+	expr := buildHubblePodMappingExprWithSide("source", "src_component", "src_component_uid", BuildRuntimeTopologyLabelFilter("ns", "", "", ""))
 	want := `"src_component_uid", "$1", "label_openchoreo_dev_release_line_component_uid", "(.+)")`
 	if !strings.HasSuffix(expr, want) {
 		t.Errorf("a release line pod's component UID must fill the topology UID label, got %s", expr)

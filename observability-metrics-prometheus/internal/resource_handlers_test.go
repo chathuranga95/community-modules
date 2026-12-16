@@ -109,6 +109,10 @@ func TestResourceScopeMetrics_Success(t *testing.T) {
 	}
 	for _, q := range queries {
 		for _, matcher := range []string{
+			`label_openriti_dev_namespace="default"`,
+			`label_openriti_dev_project_uid="` + testProjectUID + `"`,
+			`label_openriti_dev_resource_uid="` + testResourceUID + `"`,
+			`label_openriti_dev_environment_uid="` + testEnvironmentUID + `"`,
 			`label_openchoreo_dev_namespace="default"`,
 			`label_openchoreo_dev_project_uid="` + testProjectUID + `"`,
 			`label_openchoreo_dev_resource_uid="` + testResourceUID + `"`,

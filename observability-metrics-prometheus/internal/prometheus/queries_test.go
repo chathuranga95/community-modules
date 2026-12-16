@@ -4,6 +4,7 @@
 package prometheus
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -184,20 +185,29 @@ func TestBuildGroupLeftClause(t *testing.T) {
 }
 
 func TestBuildPodLabels_ReleaseLines(t *testing.T) {
-	const base = `label_openchoreo_dev_namespace="ns",label_openchoreo_dev_project_uid="p",label_openchoreo_dev_environment_uid="e"`
+	base := func(prefix string) string {
+		return fmt.Sprintf(`label_%[1]s_dev_namespace="ns",label_%[1]s_dev_project_uid="p",label_%[1]s_dev_environment_uid="e"`, prefix)
+	}
 	tests := []struct {
 		name     string
 		line     string
 		allLines bool
 		want     string
 	}{
-		{name: "main line", want: onePerPodPrefix + `kube_pod_labels{job="kube-state-metrics",` + base +
-			`,label_openchoreo_dev_component_uid="c",label_openchoreo_dev_release_line_uid=""})`},
-		{name: "one release line matches on its UID alone", line: "l1", want: onePerPodPrefix + `kube_pod_labels{job="kube-state-metrics",` + base +
-			`,label_openchoreo_dev_release_line_uid="l1"})`},
-		{name: "every line", allLines: true, want: onePerPodPrefix + `kube_pod_labels{job="kube-state-metrics",` + base +
-			`,label_openchoreo_dev_component_uid="c"} or ` +
-			`kube_pod_labels{job="kube-state-metrics",` + base + `,label_openchoreo_dev_release_line_component_uid="c"})`},
+		{name: "main line", want: withJoinLabels(onePerPodPrefix+
+			podSelector(base("openriti")+`,label_openriti_dev_component_uid="c",label_openriti_dev_release_line_uid="",label_openchoreo_dev_release_line_uid=""`)+" or "+
+			podSelector(base("openchoreo")+`,label_openchoreo_dev_component_uid="c",label_openchoreo_dev_release_line_uid="",label_openriti_dev_release_line_uid=""`)+")",
+			"component_uid", "project_uid", "environment_uid")},
+		{name: "one release line matches on its UID alone", line: "l1", want: withJoinLabels(onePerPodPrefix+
+			podSelector(base("openriti")+`,label_openriti_dev_release_line_uid="l1"`)+" or "+
+			podSelector(base("openchoreo")+`,label_openchoreo_dev_release_line_uid="l1"`)+")",
+			"component_uid", "project_uid", "environment_uid")},
+		{name: "every line", allLines: true, want: withJoinLabels(onePerPodPrefix+
+			podSelector(base("openriti")+`,label_openriti_dev_component_uid="c"`)+" or "+
+			podSelector(base("openriti")+`,label_openriti_dev_release_line_component_uid="c"`)+" or "+
+			podSelector(base("openchoreo")+`,label_openchoreo_dev_component_uid="c"`)+" or "+
+			podSelector(base("openchoreo")+`,label_openchoreo_dev_release_line_component_uid="c"`)+")",
+			"component_uid", "project_uid", "environment_uid")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -300,7 +310,7 @@ func TestPodLabelSelectors_OnePerPod(t *testing.T) {
 	selectors := map[string]string{
 		"query":    BuildPodLabels("ns", "c", "p", "e", "", true),
 		"alert":    BuildComponentPodLabels("c", "p", "e", ""),
-		"topology": BuildRuntimeTopologyComponentEdgeRequestCountQuery("3600s", `label_openchoreo_dev_namespace="ns"`),
+		"topology": BuildRuntimeTopologyComponentEdgeRequestCountQuery("3600s", BuildRuntimeTopologyLabelFilter("ns", "", "", "")),
 	}
 	for name, expr := range selectors {
 		t.Run(name, func(t *testing.T) {
@@ -316,12 +326,28 @@ func TestPodLabelSelectors_OnePerPod(t *testing.T) {
 // TestRuntimeTopologyMapping_SeriesWithComponentUID keeps a release line pod's series without its
 // release line labels, from a kube-state-metrics that doesn't export them, out of the topology mapping.
 func TestRuntimeTopologyMapping_SeriesWithComponentUID(t *testing.T) {
-	filter := `label_openchoreo_dev_namespace="ns"`
-	want := onePerPodPrefix +
-		`kube_pod_labels{job="kube-state-metrics",` + filter + `,label_openchoreo_dev_component_uid!=""} or ` +
-		`kube_pod_labels{job="kube-state-metrics",` + filter + `,label_openchoreo_dev_release_line_component_uid!=""})`
-	expr := BuildRuntimeTopologyComponentEdgeRequestCountQuery("3600s", filter)
+	want := withJoinLabels(onePerPodPrefix+
+		podSelector(`label_openriti_dev_namespace="ns",label_openriti_dev_component_uid!=""`)+" or "+
+		podSelector(`label_openriti_dev_namespace="ns",label_openriti_dev_release_line_component_uid!=""`)+" or "+
+		podSelector(`label_openchoreo_dev_namespace="ns",label_openchoreo_dev_component_uid!=""`)+" or "+
+		podSelector(`label_openchoreo_dev_namespace="ns",label_openchoreo_dev_release_line_component_uid!=""`)+")",
+		"component", "component_uid", "release_line_component_uid")
+	expr := BuildRuntimeTopologyComponentEdgeRequestCountQuery("3600s", BuildRuntimeTopologyLabelFilter("ns", "", "", ""))
 	if got := strings.Count(expr, want); got != 2 {
 		t.Errorf("want both Hubble sides mapped from %q, found %d:\n%s", want, got, expr)
 	}
+}
+
+// podSelector is the kube_pod_labels selector of matchers.
+func podSelector(matchers string) string {
+	return `kube_pod_labels{job="kube-state-metrics",` + matchers + `}`
+}
+
+// withJoinLabels wraps expr in the label_replace calls that fill the join label of each key, given
+// in its Prometheus form, from the key's openriti.dev/ label.
+func withJoinLabels(expr string, keys ...string) string {
+	for _, key := range keys {
+		expr = fmt.Sprintf(`label_replace(%s, "label_openchoreo_dev_%s", "$1", "label_openriti_dev_%s", "(.+)")`, expr, key, key)
+	}
+	return expr
 }

@@ -5,6 +5,8 @@ package app
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -24,7 +26,16 @@ func validEnvVars() map[string]string {
 	}
 }
 
+// setPodNamespaceFile points the adapter at path for its pod's namespace for the test.
+func setPodNamespaceFile(t *testing.T, path string) {
+	t.Helper()
+	previous := serviceAccountNamespaceFile
+	serviceAccountNamespaceFile = path
+	t.Cleanup(func() { serviceAccountNamespaceFile = previous })
+}
+
 func TestLoadConfig_Success(t *testing.T) {
+	setPodNamespaceFile(t, filepath.Join(t.TempDir(), "namespace"))
 	setEnvVars(t, validEnvVars())
 
 	cfg, err := LoadConfig()
@@ -217,6 +228,23 @@ func TestLoadConfig_InvalidPrometheusAddress(t *testing.T) {
 				t.Fatalf("expected error for PROMETHEUS_ADDRESS=%q, got nil", tt.url)
 			}
 		})
+	}
+}
+
+func TestLoadConfig_AlertRuleNamespaceOfPod(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "namespace")
+	if err := os.WriteFile(file, []byte("openriti-observability-plane\n"), 0o600); err != nil {
+		t.Fatalf("write namespace file: %v", err)
+	}
+	setPodNamespaceFile(t, file)
+	setEnvVars(t, validEnvVars())
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.AlertRuleNamespace != "openriti-observability-plane" {
+		t.Errorf("expected the pod's namespace, got %s", cfg.AlertRuleNamespace)
 	}
 }
 

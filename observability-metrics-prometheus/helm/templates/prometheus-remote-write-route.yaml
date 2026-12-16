@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 {{- if (eq .Values.global.installationMode "multiClusterReceiver") }}
+{{- /* parentRef may be absent from values reused from an earlier release */}}
+{{- $parentRef := .Values.prometheusCustomizations.http.parentRef | default dict }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -9,8 +11,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   parentRefs:
-    - name: gateway-default
-      namespace: {{ .Release.Namespace }}
+    - name: {{ $parentRef.name | default "gateway-default" }}
+      namespace: {{ $parentRef.namespace | default .Release.Namespace }}
   {{- with .Values.prometheusCustomizations.http.hostnames }}
   hostnames:
     {{- range . }}

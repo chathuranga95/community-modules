@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -25,7 +26,7 @@ func LoadConfig() (*Config, error) {
 	serverPort := getEnv("SERVER_PORT", "9099")
 	observerAPIInternalURL := getEnv("OBSERVER_INTERNAL_URL", "")
 	prometheusAddress := getEnv("PROMETHEUS_ADDRESS", "")
-	alertRuleNamespace := getEnv("OBSERVABILITY_NAMESPACE", "openchoreo-observability-plane")
+	alertRuleNamespace := getEnv("OBSERVABILITY_NAMESPACE", cmp.Or(podNamespace(), "openchoreo-observability-plane"))
 
 	logLevel := slog.LevelInfo
 	if level := os.Getenv("LOG_LEVEL"); level != "" {
@@ -68,6 +69,18 @@ func LoadConfig() (*Config, error) {
 		AlertRuleNamespace:     alertRuleNamespace,
 		LogLevel:               logLevel,
 	}, nil
+}
+
+// serviceAccountNamespaceFile holds the namespace of the pod the adapter runs in.
+var serviceAccountNamespaceFile = "/var/run/secrets/kubernetes.io/serviceaccount/namespace"
+
+// podNamespace returns the namespace of the adapter's pod, or "" when it does not run in one.
+func podNamespace() string {
+	namespace, err := os.ReadFile(serviceAccountNamespaceFile)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(namespace))
 }
 
 func getEnv(key, defaultValue string) string {

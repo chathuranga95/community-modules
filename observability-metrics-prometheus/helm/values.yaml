@@ -168,8 +168,9 @@ kube-prometheus-stack:
       - kube_pod_labels
       - kube_pod_start_time
       - kube_pod_status_phase
+    # OpenRiti labels workloads with openriti.dev/ keys, OpenChoreo with openchoreo.dev/ keys.
     metricLabelsAllowlist:
-      - pods=[openchoreo.dev/component-uid,openchoreo.dev/project-uid,openchoreo.dev/environment-uid,openchoreo.dev/release-line-uid,openchoreo.dev/release-line-component-uid,openchoreo.dev/resource-uid,openchoreo.dev/namespace,openchoreo.dev/component,openchoreo.dev/project,openchoreo.dev/environment,openchoreo.dev/resource]
+      - pods=[openchoreo.dev/component-uid,openchoreo.dev/project-uid,openchoreo.dev/environment-uid,openchoreo.dev/release-line-uid,openchoreo.dev/release-line-component-uid,openchoreo.dev/resource-uid,openchoreo.dev/namespace,openchoreo.dev/component,openchoreo.dev/project,openchoreo.dev/environment,openchoreo.dev/resource,openriti.dev/component-uid,openriti.dev/project-uid,openriti.dev/environment-uid,openriti.dev/release-line-uid,openriti.dev/release-line-component-uid,openriti.dev/resource-uid,openriti.dev/namespace,openriti.dev/component,openriti.dev/project,openriti.dev/environment,openriti.dev/resource]
 
   thanosRuler:
     enabled: false
@@ -216,6 +217,9 @@ adapter:
     tag: "" # Defaults to Chart.AppVersion via the template
     pullPolicy: IfNotPresent
   logLevel: "INFO" # Supports DEBUG, INFO, WARN, ERROR
+  # Observer internal URL the adapter forwards alerts to. Empty uses the
+  # observer-internal Service in the release namespace.
+  observerUrl: ""
   resources:
     limits:
       cpu: 100m
@@ -232,6 +236,11 @@ prometheusCustomizations:
   http:
     observabilityPlaneUrl: "" # multiClusterExporter: remote write receiver URL (e.g., http://prometheus.<gateway-domain>:9091/api/v1/write)
     hostnames: [] # multiClusterReceiver: hostnames for the gateway HTTPRoute
+    # multiClusterReceiver: the Gateway the HTTPRoute attaches to. An empty name
+    # is gateway-default, an empty namespace the release namespace.
+    parentRef:
+      name: ""
+      namespace: ""
   remoteWrite:
     tlsInsecureSkipVerify: false # multiClusterExporter: skip TLS verification for self-signed certs on the receiver
     # multiClusterExporter: TLS settings for the remote write entry, passed as-is to

@@ -241,6 +241,45 @@ Bundled upstream Helm charts:
 | --------------------- | -------------------------------------------------- |
 | kube-prometheus-stack | https://prometheus-community.github.io/helm-charts |
 
+## OpenRiti
+
+OpenChoreo is now OpenRiti. OpenRiti labels workloads with `openriti.dev/` keys instead of `openchoreo.dev/`, and installs its planes in `openriti-*` namespaces. This module matches both label keys, so it finds metrics recorded before, during and after a migration, and those of a fresh OpenRiti installation, which carries only `openriti.dev/` keys. A pod that carries both keys counts once.
+
+The queries find pods through the pod labels kube-state-metrics exports, and this version adds the `openriti.dev/` keys to its allowlist. Run this version on every cluster the module is installed in, the receiver and each exporter included. If you set `kube-prometheus-stack.kube-state-metrics.metricLabelsAllowlist` yourself, add the `openriti.dev/` keys to it.
+
+### Installing on OpenRiti
+
+Install the module in `openriti-observability-plane`: use the commands above with `--namespace openriti-observability-plane`. No other value changes. The adapter forwards alerts to the observer in its own namespace and creates its PrometheusRules there.
+
+### Migrating from OpenChoreo
+
+`openriti-migrate relocate observability-plane` leaves this module in `openchoreo-observability-plane`, with its data. It points the new observer at the module's adapter and lets the two namespaces reach each other. To finish the move:
+
+1. After `relocate observability-plane` and the OpenRiti observability plane install, upgrade the module to this version and point it at the new observer:
+
+   ```bash
+   helm upgrade observability-metrics-prometheus \
+     oci://cr.openchoreo.dev/openchoreo/helm-charts/observability-metrics-prometheus \
+     --namespace openchoreo-observability-plane --reset-then-reuse-values \
+     --set adapter.observerUrl=http://observer-internal.openriti-observability-plane:8081
+   ```
+
+   Use `--reset-then-reuse-values` rather than `--reuse-values`. `--reuse-values` keeps the defaults of the installed chart version, and with them the old kube-state-metrics allowlist.
+
+2. In a multi-cluster setup, upgrade each exporter to this version with `--reset-then-reuse-values` too, without `adapter.observerUrl`.
+
+3. Do both before you move bindings to the hybrid phase. The alert rules are synced again then, and the module rewrites their PrometheusRules to match both keys. A rule last synced by an earlier version matches only `openchoreo.dev/` keys, and stops firing once pods lose them. Restarting the controller manager syncs every rule again: `kubectl rollout restart deployment/controller-manager -n openriti-control-plane`.
+
+There is nothing to do here when the migration drops the `openchoreo.dev/` keys. Metrics stored earlier keep matching, as the queries match both keys. This version works with OpenChoreo too. If you roll back to OpenChoreo, upgrade the module again with `--set adapter.observerUrl=` to point it back at the observer in its own namespace.
+
+To move the module into `openriti-observability-plane` as well, install it there as a new release once the old one is uninstalled. Two releases cannot run side by side, as their cluster-scoped objects, such as the Prometheus operator's, clash. The new Prometheus starts empty: the metrics of the old release stay on its volume, which `helm uninstall` keeps, and are not carried over. Install the new release without `adapter.observerUrl`, and point the observer back at the adapter in its own namespace. In `multiClusterReceiver` mode, while the gateways stay in `openchoreo-observability-plane`, attach the remote write route to them with `--set prometheusCustomizations.http.parentRef.namespace=openchoreo-observability-plane`. Then delete the PrometheusRules the old adapter created, which the new Prometheus would evaluate too:
+
+```bash
+kubectl delete prometheusrules -n openchoreo-observability-plane -l openchoreo.dev/rule-namespace
+```
+
+The controller manager syncs each alert rule again within its resync interval, or at once after a restart, and the new adapter creates its PrometheusRule in `openriti-observability-plane`.
+
 ## Compatibility
 
 > **Note:** The Helm chart versions specified in the installation commands above reflect the latest module version and is compatible with the development version of OpenChoreo. Refer to the compatibility table below to determine the appropriate module version for your OpenChoreo installation.
