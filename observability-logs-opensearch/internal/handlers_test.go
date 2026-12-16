@@ -961,7 +961,8 @@ func TestParseMonitorToAlertRuleResponse(t *testing.T) {
 									},
 									map[string]interface{}{
 										"term": map[string]interface{}{
-											osearch.OSComponentID: map[string]interface{}{
+											// A monitor from before OpenRiti matches the openchoreo.dev/ key alone.
+											"kubernetes.labels.openchoreo_dev/component-uid": map[string]interface{}{
 												"value": "550e8400-e29b-41d4-a716-446655440000",
 											},
 										},

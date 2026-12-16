@@ -347,6 +347,97 @@ Needing a different retention is the reason audit is a separate stream rather th
 filter over the container logs, so the two are not expected to match. Changing the value
 and upgrading reconciles the policy onto the indices that already exist.
 
+## OpenRiti
+
+OpenChoreo is now OpenRiti. OpenRiti labels workloads with `openriti.dev/` keys instead of `openchoreo.dev/`, and installs its planes in `openriti-*` namespaces. This module matches both label keys, so it finds logs and Kubernetes events recorded before, during and after a migration, and those of a fresh OpenRiti installation, which carries only `openriti.dev/` keys. Log alerts match both keys too, and a record that carries both counts once.
+
+### Installing on OpenRiti
+
+Install the module in `openriti-observability-plane`, as in [Deploy Helm chart](#deploy-helm-chart), and create the `opensearch-admin-credentials` Secret in that namespace. Set these values, for example in a file passed with `--values`:
+
+```yaml
+adapter:
+  observerUrl: http://observer-internal.openriti-observability-plane:8081
+openSearchSetup:
+  alertingWebhookUrl: http://observer-internal.openriti-observability-plane:8081/api/v1alpha1/alerts/webhook
+# With the operator-based OpenSearch (openSearchCluster.enabled=true).
+openSearchCluster:
+  issuerName: openriti-observability-plane-ca-issuer
+# With audit log collection (auditLogs.enabled=true), in every cluster that collects it.
+auditLogs:
+  producers:
+    - producer: openchoreo-api
+      namespace: openriti-control-plane
+      container: api-server
+    - producer: observer
+      namespace: openriti-observability-plane
+      container: observer
+```
+
+### Migrating from OpenChoreo
+
+`openriti-migrate relocate observability-plane` leaves this module in `openchoreo-observability-plane`, with its data. It points the new observer at the module's adapter and lets the two namespaces reach each other. To finish the move:
+
+1. If `auditLogs.enabled` is set, add the OpenRiti producers next to the existing ones before `openriti-migrate relocate control-plane`. The API server and the observer then write to the audit index from their first start in the new namespaces. Do this in every cluster that collects audit records, with the module version installed there. Give the new entries their own `producer` names: versions before 0.10.0 name a Fluent Bit emitter after each producer, and Fluent Bit does not start with two emitters of the same name. The name only labels the rule. Audit records keep their own `producer` field.
+
+   ```yaml
+   # audit-producers.yaml
+   auditLogs:
+     producers:
+       - producer: openchoreo-api
+         namespace: openchoreo-control-plane
+         container: api-server
+       - producer: observer
+         namespace: openchoreo-observability-plane
+         container: observer
+       - producer: openriti-api
+         namespace: openriti-control-plane
+         container: api-server
+       - producer: openriti-observer
+         namespace: openriti-observability-plane
+         container: observer
+   ```
+
+   `helm list -n openchoreo-observability-plane` shows the installed version. Upgrade to that same version, then restart Fluent Bit:
+
+   ```bash
+   helm upgrade observability-logs-opensearch \
+     oci://cr.openchoreo.dev/openchoreo/helm-charts/observability-logs-opensearch \
+     --namespace openchoreo-observability-plane \
+     --version <installed version> \
+     --reuse-values \
+     --values audit-producers.yaml
+   kubectl rollout restart daemonset/fluent-bit -n openchoreo-observability-plane
+   ```
+
+2. After `relocate observability-plane` and the OpenRiti observability plane install, upgrade the module to this version and point it at the new observer. If the installed version is older than 0.9.0, read the upgrading sections below for the versions in between first.
+
+   ```bash
+   helm upgrade observability-logs-opensearch \
+     oci://cr.openchoreo.dev/openchoreo/helm-charts/observability-logs-opensearch \
+     --namespace openchoreo-observability-plane \
+     --version 0.10.0 \
+     --reset-then-reuse-values \
+     --set adapter.observerUrl=http://observer-internal.openriti-observability-plane:8081 \
+     --set openSearchSetup.alertingWebhookUrl=http://observer-internal.openriti-observability-plane:8081/api/v1alpha1/alerts/webhook
+   ```
+
+   The setup job points OpenSearch's alerting webhook at the new observer, and the adapter restarts with the new observer address. Until then, alerts go to the stopped old observer. Keep `openSearchCluster.issuerName` as it is. The old observability plane release, and with it the Issuer of the module's certificates, stays installed in `openchoreo-observability-plane`.
+
+3. Add the `openriti.dev/` label fields to the existing `k8s-events-*` indices, including the index for the day of the upgrade:
+
+   ```bash
+   ./scripts/upgrade-to-0-10.sh
+   ```
+
+   Daily indices created after the upgrade get these fields from the index template. Without the script, events that carry only `openriti.dev/` keys can't be filtered by component, project, environment or Resource while they are written to an existing index. Container logs need no script, because their labels are mapped as a `flat_object`.
+
+Log alert rules synced by an earlier version match the `openchoreo.dev/` keys only. OpenRiti syncs each rule again when the hybrid phase moves it to the openriti.dev group, and this version then rewrites its monitor to match both keys. So upgrade the module before moving bindings to the hybrid phase. Nothing else changes for this module when the last step of the migration drops the `openchoreo.dev/` keys. Logs and events stored before that keep those keys and keep matching.
+
+After `openriti-migrate cleanup`, remove the `openchoreo-*` entries from `auditLogs.producers` and restart Fluent Bit, as each entry lets a workload write into the audit trail.
+
+To move the module into `openriti-observability-plane` as well, uninstall it from `openchoreo-observability-plane` after the migration, then install it as in [Installing on OpenRiti](#installing-on-openriti). The two releases can't run side by side: both create the cluster-wide `fluent-bit` ClusterRole, and their Fluent Bit pods would share each node's host network and tail database. Set the observer's `observer.logsAdapter.url` back to `http://logs-adapter:9098` in the observability plane values. The new release starts with an empty OpenSearch, so logs, events and audit records stored by the old one are not carried over. OpenRiti creates the alert rules' monitors again within about ten minutes, when it next checks them.
+
 ## Upgrading to OpenSearch 3.9.0
 
 Module versions 0.5.5, 0.6.1, 0.7.1, 0.8.1 and later bundle OpenSearch 3.9.0. Earlier versions, including 0.6.0, 0.7.0 and 0.8.0, bundle 3.3.0. Before the first upgrade to a version with 3.9.0:
@@ -358,6 +449,10 @@ Module versions 0.5.5, 0.6.1, 0.7.1, 0.8.1 and later bundle OpenSearch 3.9.0. Ea
 >
 > - Upgrade with `--reset-then-reuse-values` (Helm 3.14 or later), as in the commands above. `--reuse-values` keeps the previous chart's defaults, so OpenSearch stays on 3.3.0, and when upgrading from a version with Fluent Bit 4.x, Fluent Bit 5.x is probed on a readiness path it no longer serves. The chart refuses to render in that case.
 > - With Helm 4 and the operator-based OpenSearch, add `--server-side=false`. The operator updates fields of the `OpenSearchCluster` resource after it is created, and Helm 4's server-side apply rejects any upgrade that sets them again.
+
+## Upgrading from 0.9.x
+
+0.10.0 maps the `openriti.dev/` labels of Kubernetes events next to the `openchoreo.dev/` ones. Daily indices created after the upgrade get these fields from the index template. Existing `k8s-events-*` indices keep the 0.9.x mapping. To add the fields to them, run `./scripts/upgrade-to-0-10.sh` after the `helm upgrade` to 0.10.0, as in [Migrating from OpenChoreo](#migrating-from-openchoreo). An installation whose workloads carry only `openchoreo.dev/` keys needs nothing.
 
 ## Upgrading from 0.8.x
 

@@ -287,20 +287,19 @@ func ParseLogEntry(hit Hit) LogEntry {
 	if k8s, ok := source["kubernetes"].(map[string]interface{}); ok {
 		if labelMap, ok := k8s["labels"].(map[string]interface{}); ok {
 			// A release line's pods carry the component UID under their own label.
-			entry.ComponentID = cmp.Or(getStringValue(labelMap, ReplaceDots(ComponentID)),
-				getStringValue(labelMap, ReplaceDots(ReleaseLineComponentID)))
-			entry.EnvironmentID = getStringValue(labelMap, ReplaceDots(EnvironmentID))
-			entry.ProjectID = getStringValue(labelMap, ReplaceDots(ProjectID))
+			entry.ComponentID = cmp.Or(logLabel(labelMap, ComponentID), logLabel(labelMap, ReleaseLineComponentID))
+			entry.EnvironmentID = logLabel(labelMap, EnvironmentID)
+			entry.ProjectID = logLabel(labelMap, ProjectID)
 			entry.Version = getStringValue(labelMap, ReplaceDots(Version))
 			entry.VersionID = getStringValue(labelMap, ReplaceDots(VersionID))
-			entry.ComponentName = getStringValue(labelMap, ReplaceDots(ComponentName))
-			entry.EnvironmentName = getStringValue(labelMap, ReplaceDots(EnvironmentName))
-			entry.ProjectName = getStringValue(labelMap, ReplaceDots(ProjectName))
-			entry.NamespaceName = getStringValue(labelMap, ReplaceDots(NamespaceName))
-			entry.ReleaseLineName = getStringValue(labelMap, ReplaceDots(ReleaseLineName))
-			entry.ReleaseLineID = getStringValue(labelMap, ReplaceDots(ReleaseLineID))
-			entry.ResourceName = getStringValue(labelMap, ReplaceDots(ResourceName))
-			entry.ResourceID = getStringValue(labelMap, ReplaceDots(ResourceID))
+			entry.ComponentName = logLabel(labelMap, ComponentName)
+			entry.EnvironmentName = logLabel(labelMap, EnvironmentName)
+			entry.ProjectName = logLabel(labelMap, ProjectName)
+			entry.NamespaceName = logLabel(labelMap, NamespaceName)
+			entry.ReleaseLineName = logLabel(labelMap, ReleaseLineName)
+			entry.ReleaseLineID = logLabel(labelMap, ReleaseLineID)
+			entry.ResourceName = logLabel(labelMap, ResourceName)
+			entry.ResourceID = logLabel(labelMap, ResourceID)
 
 			for k, v := range labelMap {
 				if str, ok := v.(string); ok {

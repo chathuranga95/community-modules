@@ -66,27 +66,41 @@ func mustTerms(t *testing.T, query map[string]interface{}) map[string]interface{
 		t.Fatalf("search body has no bool.must clause: %v", query)
 	}
 	terms := map[string]interface{}{}
-	for _, cond := range must {
-		if term, ok := cond.(map[string]interface{})["term"].(map[string]interface{}); ok {
+	var collect func(cond interface{})
+	collect = func(cond interface{}) {
+		clause, _ := cond.(map[string]interface{})
+		if term, ok := clause["term"].(map[string]interface{}); ok {
 			for field, value := range term {
 				terms[field] = value
 			}
 		}
+		boolClause, _ := clause["bool"].(map[string]interface{})
+		if should, ok := boolClause["should"].([]interface{}); ok {
+			for _, c := range should {
+				collect(c)
+			}
+		}
+	}
+	for _, cond := range must {
+		collect(cond)
 	}
 	return terms
 }
 
-func assertResourceTerms(t *testing.T, terms map[string]interface{}, namespace, project, resource, environment string) {
+// assertResourceTerms checks that each label of the scope is matched under both prefixes.
+func assertResourceTerms(t *testing.T, terms map[string]interface{}, namespace, project, resource, environment osearch.LabelField) {
 	t.Helper()
-	want := map[string]string{
+	want := map[osearch.LabelField]string{
 		namespace:   "default",
 		project:     testProjectUID,
 		resource:    testResourceUID,
 		environment: testEnvironmentUID,
 	}
 	for field, value := range want {
-		if terms[field] != value {
-			t.Errorf("term %s = %v, want %q", field, terms[field], value)
+		for _, path := range field {
+			if terms[path] != value {
+				t.Errorf("term %s = %v, want %q", path, terms[path], value)
+			}
 		}
 	}
 }
@@ -151,8 +165,10 @@ func TestQueryResourceLogs_Success(t *testing.T) {
 
 	assertResourceTerms(t, mustTerms(t, captured),
 		osearch.OSNamespaceName, osearch.OSProjectID, osearch.OSResourceID, osearch.OSEnvironmentID)
-	if _, found := mustTerms(t, captured)[osearch.OSComponentID]; found {
-		t.Errorf("a resource query must not filter on the component UID")
+	for _, path := range osearch.OSComponentID {
+		if _, found := mustTerms(t, captured)[path]; found {
+			t.Errorf("a resource query must not filter on the component UID")
+		}
 	}
 }
 

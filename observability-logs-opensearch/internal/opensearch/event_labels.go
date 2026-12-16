@@ -3,6 +3,8 @@
 
 package opensearch
 
+import "cmp"
+
 // OpenSearch field paths for querying Kubernetes events.
 //
 // Unlike container logs (which are collected by Fluent-Bit and have their label
@@ -26,30 +28,39 @@ const (
 	// EvObjectName is the name of the Kubernetes object the event involves.
 	EvObjectName = "resource.k8s.object.name"
 
-	// evLabelPrefix is the prefix for OpenChoreo labels copied onto the event's
-	// involved object by the k8seventenrich processor.
-	evLabelPrefix = "resource.k8s.object.label."
+	// evResourcePrefix is the prefix of the event's resource attributes.
+	evResourcePrefix = "resource."
+	// evLabelKey is the prefix of the involved object's labels, which the k8seventenrich
+	// processor copies onto the event's resource attributes.
+	evLabelKey = "k8s.object.label."
+)
 
-	// EvComponentName is the OpenChoreo component name label field path.
-	EvComponentName = evLabelPrefix + ComponentName
-	// EvComponentID is the OpenChoreo component UID label field path.
-	EvComponentID = evLabelPrefix + ComponentID
-	// EvProjectName is the OpenChoreo project name label field path.
-	EvProjectName = evLabelPrefix + ProjectName
-	// EvProjectID is the OpenChoreo project UID label field path.
-	EvProjectID = evLabelPrefix + ProjectID
-	// EvResourceName is the OpenChoreo Resource name label field path.
-	EvResourceName = evLabelPrefix + ResourceName
-	// EvResourceID is the OpenChoreo Resource UID label field path.
-	EvResourceID = evLabelPrefix + ResourceID
-	// EvEnvironmentName is the OpenChoreo environment name label field path.
-	EvEnvironmentName = evLabelPrefix + EnvironmentName
-	// EvEnvironmentID is the OpenChoreo environment UID label field path.
-	EvEnvironmentID = evLabelPrefix + EnvironmentID
-	// EvReleaseLineID is the OpenChoreo release line UID label field path.
-	EvReleaseLineID = evLabelPrefix + ReleaseLineID
+// eventLabelPath returns the field a label key of the event's involved object is stored at.
+func eventLabelPath(key string) string {
+	return evResourcePrefix + evLabelKey + key
+}
+
+// eventLabel reads the named platform label of the involved object from an event's resource
+// attributes, preferring LabelPrefix.
+func eventLabel(resource map[string]interface{}, name string) string {
+	return cmp.Or(getStringValue(resource, evLabelKey+LabelPrefix+name),
+		getStringValue(resource, evLabelKey+LegacyLabelPrefix+name))
+}
+
+// OpenSearch field paths of the platform labels of an event's involved object.
+var (
+	EvComponentName = newLabelField(ComponentName, eventLabelPath)
+	EvComponentID   = newLabelField(ComponentID, eventLabelPath)
+	EvProjectName   = newLabelField(ProjectName, eventLabelPath)
+	EvProjectID     = newLabelField(ProjectID, eventLabelPath)
+	// EvResourceName is the Resource name label field path.
+	EvResourceName = newLabelField(ResourceName, eventLabelPath)
+	// EvResourceID is the Resource UID label field path.
+	EvResourceID      = newLabelField(ResourceID, eventLabelPath)
+	EvEnvironmentName = newLabelField(EnvironmentName, eventLabelPath)
+	EvEnvironmentID   = newLabelField(EnvironmentID, eventLabelPath)
+	EvReleaseLineID   = newLabelField(ReleaseLineID, eventLabelPath)
 	// EvReleaseLineComponentID is the component UID label field path on a release line's pods.
-	EvReleaseLineComponentID = evLabelPrefix + ReleaseLineComponentID
-	// EvNamespaceName is the OpenChoreo namespace name label field path.
-	EvNamespaceName = evLabelPrefix + NamespaceName
+	EvReleaseLineComponentID = newLabelField(ReleaseLineComponentID, eventLabelPath)
+	EvNamespaceName          = newLabelField(NamespaceName, eventLabelPath)
 )

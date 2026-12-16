@@ -4,6 +4,7 @@
 package opensearch
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,16 @@ func hasTermFilter(conds []interface{}, field, value string) bool {
 			continue
 		}
 		if v, ok := term[field]; ok && v == value {
+			return true
+		}
+	}
+	return false
+}
+
+// hasLabelTerm reports whether the must conditions match the label field=value under either prefix.
+func hasLabelTerm(conds []interface{}, field LabelField, value string) bool {
+	for _, c := range conds {
+		if reflect.DeepEqual(c, field.Term(value)) {
 			return true
 		}
 	}
@@ -123,22 +134,28 @@ func TestBuildComponentEventsQuery(t *testing.T) {
 	}
 
 	conds := mustConditions(t, query)
-	if !hasTermFilter(conds, EvNamespaceName, "default") {
+	if !hasLabelTerm(conds, EvNamespaceName, "default") {
 		t.Errorf("missing namespace term on %s", EvNamespaceName)
 	}
-	if !hasTermFilter(conds, EvProjectID, "proj-uid") {
+	if !hasLabelTerm(conds, EvProjectID, "proj-uid") {
 		t.Errorf("missing project term on %s", EvProjectID)
 	}
-	if !strings.Contains(queryJSON(t, query), `{"term":{"`+EvComponentID+`":"comp-uid"}}`) {
-		t.Errorf("missing component term on %s", EvComponentID)
+	for _, field := range EvComponentID {
+		if !strings.Contains(queryJSON(t, query), `{"term":{"`+field+`":"comp-uid"}}`) {
+			t.Errorf("missing component term on %s", field)
+		}
 	}
-	if !hasTermFilter(conds, EvEnvironmentID, "env-uid") {
+	if !hasLabelTerm(conds, EvEnvironmentID, "env-uid") {
 		t.Errorf("missing environment term on %s", EvEnvironmentID)
 	}
 
 	// Ensure field paths use dotted (not underscore) keys.
-	if EvComponentID != "resource.k8s.object.label.openchoreo.dev/component-uid" {
-		t.Errorf("unexpected component-uid field path: %s", EvComponentID)
+	want := LabelField{
+		"resource.k8s.object.label.openriti.dev/component-uid",
+		"resource.k8s.object.label.openchoreo.dev/component-uid",
+	}
+	if EvComponentID != want {
+		t.Errorf("unexpected component-uid field paths: %s", EvComponentID)
 	}
 }
 
@@ -359,7 +376,7 @@ func TestBuildReasonFilteredEventsQuery(t *testing.T) {
 	}
 	// No namespace/component/environment scoping: an unscoped sweep must not
 	// restrict to any single namespace.
-	if hasTermFilter(conds, EvNamespaceName, "default") {
+	if hasLabelTerm(conds, EvNamespaceName, "default") {
 		t.Errorf("unscoped query should not filter by namespace: %v", conds)
 	}
 }

@@ -112,7 +112,9 @@ containerLogsIndexTemplate='
   }
 }'
 
-# Template for indices which hold Kubernetes events.
+# Template for indices which hold Kubernetes events. The labels of the involved object are
+# mapped under both openchoreo.dev/, which OpenChoreo wrote, and openriti.dev/, which OpenRiti
+# writes. A migrated installation writes both for a while.
 k8sEventsIndexTemplate='
 {
   "index_patterns": [
@@ -177,6 +179,46 @@ k8sEventsIndexTemplate='
                     "label": {
                       "properties": {
                         "openchoreo": {
+                          "properties": {
+                            "dev/component": {
+                              "type": "keyword"
+                            },
+                            "dev/component-uid": {
+                              "type": "keyword"
+                            },
+                            "dev/project": {
+                              "type": "keyword"
+                            },
+                            "dev/project-uid": {
+                              "type": "keyword"
+                            },
+                            "dev/resource": {
+                              "type": "keyword"
+                            },
+                            "dev/resource-uid": {
+                              "type": "keyword"
+                            },
+                            "dev/environment": {
+                              "type": "keyword"
+                            },
+                            "dev/environment-uid": {
+                              "type": "keyword"
+                            },
+                            "dev/release-line": {
+                              "type": "keyword"
+                            },
+                            "dev/release-line-uid": {
+                              "type": "keyword"
+                            },
+                            "dev/release-line-component-uid": {
+                              "type": "keyword"
+                            },
+                            "dev/namespace": {
+                              "type": "keyword"
+                            }
+                          }
+                        },
+                        "openriti": {
                           "properties": {
                             "dev/component": {
                               "type": "keyword"

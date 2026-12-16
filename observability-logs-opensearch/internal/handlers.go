@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -1203,28 +1204,13 @@ func extractQueryMetadata(queryMap map[string]interface{}) (searchQuery, namespa
 		return
 	}
 
+	terms := map[string]string{}
 	for _, f := range filters {
 		filter, ok := f.(map[string]interface{})
 		if !ok {
 			continue
 		}
-		if termMap, ok := filter["term"].(map[string]interface{}); ok {
-			for key, val := range termMap {
-				valMap, ok := val.(map[string]interface{})
-				if !ok {
-					continue
-				}
-				value := getStringFromMap(valMap, "value")
-				switch key {
-				case opensearch.OSComponentID:
-					componentUID = value
-				case opensearch.OSEnvironmentID:
-					environmentUID = value
-				case opensearch.OSProjectID:
-					projectUID = value
-				}
-			}
-		}
+		collectTermValues(filter, terms)
 		if wildcardMap, ok := filter["wildcard"].(map[string]interface{}); ok {
 			if logMap, ok := wildcardMap["log"].(map[string]interface{}); ok {
 				if pattern, ok := logMap["wildcard"].(string); ok {
@@ -1235,7 +1221,44 @@ func extractQueryMetadata(queryMap map[string]interface{}) (searchQuery, namespa
 		}
 	}
 
+	componentUID = labelTermValue(terms, opensearch.OSComponentID)
+	environmentUID = labelTermValue(terms, opensearch.OSEnvironmentID)
+	projectUID = labelTermValue(terms, opensearch.OSProjectID)
 	return searchQuery, namespace, projectUID, environmentUID, componentUID
+}
+
+// collectTermValues records the value of each term in a monitor query clause by field, including
+// the terms in its bool's filter, must and should clauses. OpenSearch returns a term's value as
+// {"value": ...}.
+func collectTermValues(clause map[string]interface{}, terms map[string]string) {
+	if termMap, ok := clause["term"].(map[string]interface{}); ok {
+		for field, val := range termMap {
+			switch v := val.(type) {
+			case string:
+				terms[field] = v
+			case map[string]interface{}:
+				terms[field] = getStringFromMap(v, "value")
+			}
+		}
+	}
+	boolMap, ok := clause["bool"].(map[string]interface{})
+	if !ok {
+		return
+	}
+	for _, occur := range []string{"filter", "must", "should"} {
+		nested, _ := boolMap[occur].([]interface{})
+		for _, n := range nested {
+			if c, ok := n.(map[string]interface{}); ok {
+				collectTermValues(c, terms)
+			}
+		}
+	}
+}
+
+// labelTermValue returns the value a monitor query matches a label with, under either prefix.
+// Monitors created before OpenRiti match the openchoreo.dev/ key alone.
+func labelTermValue(terms map[string]string, field opensearch.LabelField) string {
+	return cmp.Or(terms[field[0]], terms[field[1]])
 }
 
 // parseConditionScript parses the trigger condition script to extract operator and threshold.

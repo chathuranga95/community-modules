@@ -207,7 +207,9 @@ auditLogs:
   #
   # Adding an entry grants a workload the right to write into the audit trail, and
   # should be reviewed as such. A non-default release namespace requires editing
-  # these or audit collection silently stops.
+  # these or audit collection silently stops. OpenRiti installs the control plane and
+  # the observability plane in openriti-control-plane and openriti-observability-plane.
+  # A producer may be listed for more than one namespace, such as during a migration.
   producers:
     - producer: openchoreo-api
       namespace: openchoreo-control-plane
@@ -262,6 +264,11 @@ openSearchCluster:
   tlsRoute:
     hostnames:
       - "opensearch.observability.openchoreo.localhost"
+
+  # cert-manager Issuer, in the release namespace, that signs the OpenSearch certificates.
+  # The observability plane chart creates it: OpenRiti names it
+  # openriti-observability-plane-ca-issuer.
+  issuerName: openchoreo-observability-plane-ca-issuer
 
   bootstrap:
     resources:
@@ -323,6 +330,7 @@ openSearchCluster:
 
 adapter:
   enabled: true
+  # The observer's internal address. OpenRiti installs it in openriti-observability-plane.
   observerUrl: "http://observer-internal.openchoreo-observability-plane:8081"
   openSearchSecretName: ""
   image:
@@ -342,6 +350,7 @@ openSearchSetup:
     repository: "cr.openchoreo.dev/openchoreo/observability-logs-opensearch-setup"
   openSearchSecretName: ""
 
+  # The observer's alert webhook. OpenRiti installs the observer in openriti-observability-plane.
   alertingWebhookUrl: "http://observer-internal.openchoreo-observability-plane:8081/api/v1alpha1/alerts/webhook"
 
   dataRetentionTime:

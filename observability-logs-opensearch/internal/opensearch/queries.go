@@ -120,20 +120,10 @@ func (qb *QueryBuilder) BuildComponentLogsQueryV1(params ComponentLogsQueryParam
 
 	mustConditions = addTimeRangeFilter(mustConditions, params.StartTime, params.EndTime)
 
-	namespaceFilter := map[string]interface{}{
-		"term": map[string]interface{}{
-			OSNamespaceName: params.NamespaceName,
-		},
-	}
-	mustConditions = append(mustConditions, namespaceFilter)
+	mustConditions = append(mustConditions, OSNamespaceName.Term(params.NamespaceName))
 
 	if params.ProjectID != "" {
-		projectFilter := map[string]interface{}{
-			"term": map[string]interface{}{
-				OSProjectID: params.ProjectID,
-			},
-		}
-		mustConditions = append(mustConditions, projectFilter)
+		mustConditions = append(mustConditions, OSProjectID.Term(params.ProjectID))
 	}
 
 	if filter := releaseLineScopeFilter(logReleaseLineFields, params.ComponentID, params.ReleaseLineID, params.AllReleaseLines); filter != nil {
@@ -141,12 +131,7 @@ func (qb *QueryBuilder) BuildComponentLogsQueryV1(params ComponentLogsQueryParam
 	}
 
 	if params.EnvironmentID != "" {
-		environmentFilter := map[string]interface{}{
-			"term": map[string]interface{}{
-				OSEnvironmentID: params.EnvironmentID,
-			},
-		}
-		mustConditions = append(mustConditions, environmentFilter)
+		mustConditions = append(mustConditions, OSEnvironmentID.Term(params.EnvironmentID))
 	}
 
 	mustConditions = addSearchPhraseFilter(mustConditions, params.SearchPhrase)
@@ -227,7 +212,7 @@ func (qb *QueryBuilder) BuildResourceLogsQuery(params ResourceLogsQueryParams) (
 
 // resourceScopeFields are the label fields that place a document on one Resource in one environment.
 type resourceScopeFields struct {
-	namespace, project, resource, environment string
+	namespace, project, resource, environment LabelField
 }
 
 var (
@@ -242,10 +227,10 @@ func resourceScopeConditions(f resourceScopeFields, namespace, projectID, resour
 		return nil, fmt.Errorf("namespace name, project ID, resource ID, and environment ID are required")
 	}
 	return []map[string]interface{}{
-		{"term": map[string]interface{}{f.namespace: namespace}},
-		{"term": map[string]interface{}{f.project: projectID}},
-		{"term": map[string]interface{}{f.resource: resourceID}},
-		{"term": map[string]interface{}{f.environment: environmentID}},
+		f.namespace.Term(namespace),
+		f.project.Term(projectID),
+		f.resource.Term(resourceID),
+		f.environment.Term(environmentID),
 	}, nil
 }
 
@@ -474,19 +459,10 @@ func (qb *QueryBuilder) BuildComponentEventsQuery(params EventsQueryParams) (map
 
 	mustConditions = addEventsTimeRangeFilter(mustConditions, params.StartTime, params.EndTime)
 
-	namespaceFilter := map[string]interface{}{
-		"term": map[string]interface{}{
-			EvNamespaceName: params.NamespaceName,
-		},
-	}
-	mustConditions = append(mustConditions, namespaceFilter)
+	mustConditions = append(mustConditions, EvNamespaceName.Term(params.NamespaceName))
 
 	if params.ProjectID != "" {
-		mustConditions = append(mustConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				EvProjectID: params.ProjectID,
-			},
-		})
+		mustConditions = append(mustConditions, EvProjectID.Term(params.ProjectID))
 	}
 
 	if filter := releaseLineScopeFilter(eventReleaseLineFields, params.ComponentID, params.ReleaseLineID, params.AllReleaseLines); filter != nil {
@@ -494,11 +470,7 @@ func (qb *QueryBuilder) BuildComponentEventsQuery(params EventsQueryParams) (map
 	}
 
 	if params.EnvironmentID != "" {
-		mustConditions = append(mustConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				EvEnvironmentID: params.EnvironmentID,
-			},
-		})
+		mustConditions = append(mustConditions, EvEnvironmentID.Term(params.EnvironmentID))
 	}
 
 	if filter := reasonsFilter(params.Reasons); filter != nil {
@@ -719,7 +691,7 @@ func contains(slice []string, item string) bool {
 
 // releaseLineFields are the label fields that place a document on a component's lines.
 type releaseLineFields struct {
-	component, line, lineComponent string
+	component, line, lineComponent LabelField
 }
 
 var (
@@ -730,29 +702,22 @@ var (
 // releaseLineScopeFilter matches a component's documents by release line. The component UID alone
 // keeps its main line's documents, those with the UID and no release line label. A release line's
 // pods carry the component UID under another label than the main line's, so allLines matches
-// either label and covers every line. One release line matches on its UID alone. Returns nil without
-// a component or a line.
+// either label and covers every line. One release line matches on its UID alone. Each label matches
+// under either prefix, and the main line's documents carry the release line label under neither.
+// Returns nil without a component or a line.
 func releaseLineScopeFilter(f releaseLineFields, componentID, lineID string, allLines bool) map[string]interface{} {
 	switch {
 	case lineID != "":
-		return map[string]interface{}{"term": map[string]interface{}{f.line: lineID}}
+		return f.line.Term(lineID)
 	case componentID == "":
 		return nil
 	case allLines:
-		return map[string]interface{}{
-			"bool": map[string]interface{}{
-				"should": []map[string]interface{}{
-					{"term": map[string]interface{}{f.component: componentID}},
-					{"term": map[string]interface{}{f.lineComponent: componentID}},
-				},
-				"minimum_should_match": 1,
-			},
-		}
+		return anyOf(append(f.component.termClauses(componentID), f.lineComponent.termClauses(componentID)...)...)
 	}
 	return map[string]interface{}{
 		"bool": map[string]interface{}{
-			"filter":   []map[string]interface{}{{"term": map[string]interface{}{f.component: componentID}}},
-			"must_not": []map[string]interface{}{{"exists": map[string]interface{}{"field": f.line}}},
+			"filter":   []map[string]interface{}{f.component.Term(componentID)},
+			"must_not": f.line.existsClauses(),
 		},
 	}
 }
@@ -777,22 +742,8 @@ func (qb *QueryBuilder) BuildLogAlertingRuleQuery(params AlertingRuleRequest) (m
 			},
 		},
 		releaseLineScopeFilter(logReleaseLineFields, params.Metadata.ComponentUID, params.Metadata.ReleaseLineUID, false),
-		{
-			"term": map[string]interface{}{
-				OSEnvironmentID: map[string]interface{}{
-					"value": params.Metadata.EnvironmentUID,
-					"boost": 1,
-				},
-			},
-		},
-		{
-			"term": map[string]interface{}{
-				OSProjectID: map[string]interface{}{
-					"value": params.Metadata.ProjectUID,
-					"boost": 1,
-				},
-			},
-		},
+		OSEnvironmentID.Term(params.Metadata.EnvironmentUID),
+		OSProjectID.Term(params.Metadata.ProjectUID),
 		{
 			"wildcard": map[string]interface{}{
 				"log": map[string]interface{}{

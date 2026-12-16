@@ -21,7 +21,11 @@ func queryJSON(t *testing.T, query map[string]interface{}) string {
 }
 
 func TestReleaseLineScopeFilter(t *testing.T) {
-	f := releaseLineFields{component: "c.uid", line: "l.uid", lineComponent: "lc.uid"}
+	f := releaseLineFields{
+		component:     LabelField{"new.c.uid", "old.c.uid"},
+		line:          LabelField{"new.l.uid", "old.l.uid"},
+		lineComponent: LabelField{"new.lc.uid", "old.lc.uid"},
+	}
 	tests := []struct {
 		name        string
 		componentID string
@@ -32,13 +36,15 @@ func TestReleaseLineScopeFilter(t *testing.T) {
 		{name: "no component or line", want: "null"},
 		{name: "every line without a component", allLines: true, want: "null"},
 		{name: "one line matches on its UID alone", componentID: "comp-uid", lineID: "next-uid",
-			want: `{"term":{"l.uid":"next-uid"}}`},
+			want: `{"bool":{"minimum_should_match":1,"should":[{"term":{"new.l.uid":"next-uid"}},{"term":{"old.l.uid":"next-uid"}}]}}`},
 		{name: "one line takes precedence over every line", componentID: "comp-uid", lineID: "next-uid", allLines: true,
-			want: `{"term":{"l.uid":"next-uid"}}`},
+			want: `{"bool":{"minimum_should_match":1,"should":[{"term":{"new.l.uid":"next-uid"}},{"term":{"old.l.uid":"next-uid"}}]}}`},
 		{name: "main line", componentID: "comp-uid",
-			want: `{"bool":{"filter":[{"term":{"c.uid":"comp-uid"}}],"must_not":[{"exists":{"field":"l.uid"}}]}}`},
+			want: `{"bool":{"filter":[{"bool":{"minimum_should_match":1,"should":[{"term":{"new.c.uid":"comp-uid"}},{"term":{"old.c.uid":"comp-uid"}}]}}],` +
+				`"must_not":[{"exists":{"field":"new.l.uid"}},{"exists":{"field":"old.l.uid"}}]}}`},
 		{name: "every line", componentID: "comp-uid", allLines: true,
-			want: `{"bool":{"minimum_should_match":1,"should":[{"term":{"c.uid":"comp-uid"}},{"term":{"lc.uid":"comp-uid"}}]}}`},
+			want: `{"bool":{"minimum_should_match":1,"should":[{"term":{"new.c.uid":"comp-uid"}},{"term":{"old.c.uid":"comp-uid"}},` +
+				`{"term":{"new.lc.uid":"comp-uid"}},{"term":{"old.lc.uid":"comp-uid"}}]}}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,20 +71,25 @@ func TestBuildComponentLogsQueryV1_ReleaseLine(t *testing.T) {
 		return queryJSON(t, query)
 	}
 
-	if got := build(); !strings.Contains(got, `"must_not":[{"exists":{"field":"kubernetes.labels.openchoreo_dev/release-line-uid"}}]`) ||
-		strings.Contains(got, "release-line-component-uid") {
+	mainLine := `"must_not":[{"exists":{"field":"kubernetes.labels.openriti_dev/release-line-uid"}},` +
+		`{"exists":{"field":"kubernetes.labels.openchoreo_dev/release-line-uid"}}]`
+	if got := build(); !strings.Contains(got, mainLine) || strings.Contains(got, "release-line-component-uid") {
 		t.Errorf("a component query must cover its main line only: %s", got)
 	}
 
 	params.AllReleaseLines = true
-	if got := build(); !strings.Contains(got, `{"term":{"kubernetes.labels.openchoreo_dev/release-line-component-uid":"comp-uid"}}`) {
-		t.Errorf("an every line query must cover its release lines' pods: %s", got)
+	for _, field := range OSReleaseLineComponentID {
+		if got := build(); !strings.Contains(got, `{"term":{"`+field+`":"comp-uid"}}`) {
+			t.Errorf("an every line query must cover its release lines' pods: %s", got)
+		}
 	}
 
 	params.ReleaseLineID = testReleaseLineID
-	if got := build(); !strings.Contains(got, `{"term":{"kubernetes.labels.openchoreo_dev/release-line-uid":"`+testReleaseLineID+`"}}`) ||
-		strings.Contains(got, "component-uid") {
-		t.Errorf("a release line query must match the line UID alone: %s", got)
+	for _, field := range OSReleaseLineID {
+		if got := build(); !strings.Contains(got, `{"term":{"`+field+`":"`+testReleaseLineID+`"}}`) ||
+			strings.Contains(got, "component-uid") {
+			t.Errorf("a release line query must match the line UID alone: %s", got)
+		}
 	}
 }
 
@@ -91,14 +102,18 @@ func TestBuildComponentEventsQuery_ReleaseLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !hasTermFilter(mustConditions(t, query), EvReleaseLineID, testReleaseLineID) {
+	if !hasLabelTerm(mustConditions(t, query), EvReleaseLineID, testReleaseLineID) {
 		t.Errorf("missing release line term on %s", EvReleaseLineID)
 	}
 	if strings.Contains(queryJSON(t, query), "component-uid") {
 		t.Errorf("release line query must not filter on the component UID: %s", queryJSON(t, query))
 	}
-	if EvReleaseLineID != "resource.k8s.object.label.openchoreo.dev/release-line-uid" {
-		t.Errorf("unexpected release-line-uid field path: %s", EvReleaseLineID)
+	want := LabelField{
+		"resource.k8s.object.label.openriti.dev/release-line-uid",
+		"resource.k8s.object.label.openchoreo.dev/release-line-uid",
+	}
+	if EvReleaseLineID != want {
+		t.Errorf("unexpected release-line-uid field paths: %s", EvReleaseLineID)
 	}
 }
 
@@ -116,7 +131,9 @@ func TestBuildLogAlertingRuleQuery_ReleaseLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if got := queryJSON(t, query); !strings.Contains(got, `"must_not":[{"exists":{"field":"kubernetes.labels.openchoreo_dev/release-line-uid"}}]`) {
+	mainLine := `"must_not":[{"exists":{"field":"kubernetes.labels.openriti_dev/release-line-uid"}},` +
+		`{"exists":{"field":"kubernetes.labels.openchoreo_dev/release-line-uid"}}]`
+	if got := queryJSON(t, query); !strings.Contains(got, mainLine) {
 		t.Errorf("a main line rule must exclude release line documents: %s", got)
 	}
 
@@ -125,7 +142,9 @@ func TestBuildLogAlertingRuleQuery_ReleaseLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := `{"term":{"kubernetes.labels.openchoreo_dev/release-line-uid":"` + testReleaseLineID + `"}}`
+	want := `{"bool":{"minimum_should_match":1,"should":[` +
+		`{"term":{"kubernetes.labels.openriti_dev/release-line-uid":"` + testReleaseLineID + `"}},` +
+		`{"term":{"kubernetes.labels.openchoreo_dev/release-line-uid":"` + testReleaseLineID + `"}}]}}`
 	if got := queryJSON(t, query); !strings.Contains(got, want) || strings.Contains(got, "component-uid") {
 		t.Errorf("a release line rule must match the line UID alone: %s", got)
 	}
@@ -136,16 +155,27 @@ func TestParseEntries_ReleaseLineComponentUID(t *testing.T) {
 	const componentUID = "d2108e2c-f912-4cab-a0b4-71afde25c5ac"
 	tests := map[string]struct{ logLabels, eventLabels map[string]interface{} }{
 		"main line": {
-			logLabels:   map[string]interface{}{ReplaceDots(ComponentID): componentUID},
-			eventLabels: map[string]interface{}{strings.TrimPrefix(EvComponentID, "resource."): componentUID},
+			logLabels:   map[string]interface{}{"openchoreo_dev/component-uid": componentUID},
+			eventLabels: map[string]interface{}{"k8s.object.label.openchoreo.dev/component-uid": componentUID},
 		},
 		"release line": {
 			logLabels: map[string]interface{}{
-				ReplaceDots(ReleaseLineComponentID): componentUID, ReplaceDots(ReleaseLineID): testReleaseLineID,
+				"openchoreo_dev/release-line-component-uid": componentUID,
+				"openchoreo_dev/release-line-uid":           testReleaseLineID,
 			},
 			eventLabels: map[string]interface{}{
-				strings.TrimPrefix(EvReleaseLineComponentID, "resource."): componentUID,
-				strings.TrimPrefix(EvReleaseLineID, "resource."):          testReleaseLineID,
+				"k8s.object.label.openchoreo.dev/release-line-component-uid": componentUID,
+				"k8s.object.label.openchoreo.dev/release-line-uid":           testReleaseLineID,
+			},
+		},
+		"OpenRiti release line": {
+			logLabels: map[string]interface{}{
+				"openriti_dev/release-line-component-uid": componentUID,
+				"openriti_dev/release-line-uid":           testReleaseLineID,
+			},
+			eventLabels: map[string]interface{}{
+				"k8s.object.label.openriti.dev/release-line-component-uid": componentUID,
+				"k8s.object.label.openriti.dev/release-line-uid":           testReleaseLineID,
 			},
 		},
 	}

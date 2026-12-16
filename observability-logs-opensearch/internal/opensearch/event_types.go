@@ -113,20 +113,18 @@ func ParseEventHit(hit Hit) EventEntry {
 	}
 
 	if res, ok := source["resource"].(map[string]interface{}); ok {
-		const resPrefix = "resource."
-		entry.ObjectKind = getStringValue(res, strings.TrimPrefix(EvObjectKind, resPrefix))
-		entry.ObjectName = getStringValue(res, strings.TrimPrefix(EvObjectName, resPrefix))
-		entry.ComponentName = getStringValue(res, strings.TrimPrefix(EvComponentName, resPrefix))
+		entry.ObjectKind = getStringValue(res, strings.TrimPrefix(EvObjectKind, evResourcePrefix))
+		entry.ObjectName = getStringValue(res, strings.TrimPrefix(EvObjectName, evResourcePrefix))
+		entry.ComponentName = eventLabel(res, ComponentName)
 		// A release line's objects carry the component UID under their own label.
-		entry.ComponentID = cmp.Or(getStringValue(res, strings.TrimPrefix(EvComponentID, resPrefix)),
-			getStringValue(res, strings.TrimPrefix(EvReleaseLineComponentID, resPrefix)))
-		entry.ProjectName = getStringValue(res, strings.TrimPrefix(EvProjectName, resPrefix))
-		entry.ProjectID = getStringValue(res, strings.TrimPrefix(EvProjectID, resPrefix))
-		entry.EnvironmentName = getStringValue(res, strings.TrimPrefix(EvEnvironmentName, resPrefix))
-		entry.EnvironmentID = getStringValue(res, strings.TrimPrefix(EvEnvironmentID, resPrefix))
-		entry.NamespaceName = getStringValue(res, strings.TrimPrefix(EvNamespaceName, resPrefix))
-		entry.ResourceName = getStringValue(res, strings.TrimPrefix(EvResourceName, resPrefix))
-		entry.ResourceID = getStringValue(res, strings.TrimPrefix(EvResourceID, resPrefix))
+		entry.ComponentID = cmp.Or(eventLabel(res, ComponentID), eventLabel(res, ReleaseLineComponentID))
+		entry.ProjectName = eventLabel(res, ProjectName)
+		entry.ProjectID = eventLabel(res, ProjectID)
+		entry.EnvironmentName = eventLabel(res, EnvironmentName)
+		entry.EnvironmentID = eventLabel(res, EnvironmentID)
+		entry.NamespaceName = eventLabel(res, NamespaceName)
+		entry.ResourceName = eventLabel(res, ResourceName)
+		entry.ResourceID = eventLabel(res, ResourceID)
 	}
 
 	return entry

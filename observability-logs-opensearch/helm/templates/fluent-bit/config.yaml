@@ -59,12 +59,19 @@ data:
         Set openchoreo_cluster_instance {{ .Values.fluentBitCustomizations.clusterInstance }}
 {{- if .Values.auditLogs.enabled }}
 
-{{- range $p := .Values.auditLogs.producers }}
+{{- $emitters := dict }}
+{{- range $i, $p := .Values.auditLogs.producers }}
+{{- $emitter := printf "audit_emitter_%s" $p.producer }}
+{{- /* Fluent Bit does not start with two emitters of one name, so a producer listed again, such as in another namespace, gets its index appended. */}}
+{{- if hasKey $emitters $emitter }}
+{{- $emitter = printf "%s_%d" $emitter $i }}
+{{- end }}
+{{- $_ := set $emitters $emitter true }}
     [FILTER]
         Name          rewrite_tag
         Match         kube.var.log.containers.*_{{ $p.namespace }}_{{ $p.container }}-*
         Rule          $log AUDIT-LOG(?!-) audit.{{ $p.producer }} false
-        Emitter_Name  audit_emitter_{{ $p.producer }}
+        Emitter_Name  {{ $emitter }}
 {{ end }}
     [FILTER]
         Name          parser

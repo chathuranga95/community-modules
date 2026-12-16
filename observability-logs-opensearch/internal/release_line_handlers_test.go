@@ -84,11 +84,11 @@ func TestQueryLogs_EntryReleaseLine(t *testing.T) {
 			"total": map[string]any{"value": 2, "relation": "eq"},
 			"hits": []any{
 				hit("from next", map[string]string{
-					osearch.ReplaceDots(osearch.ReleaseLineComponentID): componentUID,
-					osearch.ReplaceDots(osearch.ReleaseLineName):        "next",
-					osearch.ReplaceDots(osearch.ReleaseLineID):          lineUID,
+					"openriti_dev/release-line-component-uid": componentUID,
+					"openriti_dev/release-line":               "next",
+					"openriti_dev/release-line-uid":           lineUID,
 				}),
-				hit("from main", map[string]string{osearch.ReplaceDots(osearch.ComponentID): componentUID}),
+				hit("from main", map[string]string{"openchoreo_dev/component-uid": componentUID}),
 			},
 		},
 	})
