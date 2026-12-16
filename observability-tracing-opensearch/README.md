@@ -348,6 +348,46 @@ GET _tasks/<task-id>
 
 The spans are rewritten in place, so if a task stops partway, run it again for that index.
 
+## OpenRiti
+
+OpenChoreo is now OpenRiti. OpenRiti labels workloads with `openriti.dev/` keys instead of `openchoreo.dev/`, and installs its planes in `openriti-*` namespaces. This module matches both label keys, so it finds traces recorded before, during and after a migration, and those of a fresh OpenRiti installation, which carries only `openriti.dev/` keys.
+
+The collector adds every pod label to the spans, so it picks up the `openriti.dev/` keys without any change. Raw trace queries run as written. To find spans from before and after a migration, a raw query must match both keys.
+
+### Installing on OpenRiti
+
+Install the module in `openriti-observability-plane`. Use that namespace wherever the commands above use `openchoreo-observability-plane`, for the Secrets and the OpenSearch operator too. With `openSearchCluster.enabled=true`, also set `openSearchCluster.issuerName=openriti-observability-plane-ca-issuer`, the CA Issuer of the OpenRiti observability plane.
+
+### Migrating from OpenChoreo
+
+`openriti-migrate relocate observability-plane` leaves this module in `openchoreo-observability-plane`, with its data. It points the new observer at the module's adapter and lets the two namespaces reach each other. To finish the move:
+
+1. After `relocate observability-plane` and the OpenRiti observability plane install, upgrade the module to this version. It needs no new values: the module stays in `openchoreo-observability-plane`, where the old observability plane release and its CA Issuer stay installed. When upgrading from 0.8.x, read [Upgrades](#upgrades) first.
+
+   ```bash
+   helm upgrade observability-tracing-opensearch \
+     oci://cr.openchoreo.dev/openchoreo/helm-charts/observability-tracing-opensearch \
+     --namespace openchoreo-observability-plane \
+     --version 0.0.0-latest-dev \
+     --reset-then-reuse-values
+   ```
+
+2. Add the `openriti.dev/` fields to the existing trace indices, so spans written to them from now on can be found by those fields:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/openchoreo/community-modules/refs/heads/main/observability-tracing-opensearch/scripts/upgrade-to-0-11.sh | bash
+   ```
+
+Do both before the migration's last step drops the `openchoreo.dev/` keys. Spans stored with only `openriti.dev/` keys in an index without those fields can't be found. After that step there is nothing to do. Spans stored earlier keep their `openchoreo.dev/` keys and keep matching.
+
+To move the module into `openriti-observability-plane` as well, install it there as a new release, with the values in [Installing on OpenRiti](#installing-on-openriti). Then:
+
+- The new release starts with an empty OpenSearch of its own. The traces stored by the old release are no longer shown once the observer points at the new adapter, and go when you uninstall the old release. With `openSearch.enabled=false`, the new release uses the `opensearch` Service of the new namespace, so install that OpenSearch there first.
+- Both releases create the cluster-wide ClusterRole and ClusterRoleBinding `opentelemetry-collector`, and Helm refuses to install the new one while the old one owns them. Uninstall the old release first, or give the new one other names with `opentelemetry-collector.clusterRole.name` and `opentelemetry-collector.clusterRole.clusterRoleBinding.name`.
+- In the values of the OpenRiti observability plane, set `observer.tracingAdapter.url` back to its default, `http://tracing-adapter:9100`. `relocate` pointed it at the old namespace.
+- Point the workloads that send traces at the collector in the new namespace, `opentelemetry-collector.openriti-observability-plane`.
+- `openriti-migrate rollback` stops while the new release is installed. Uninstall it before a rollback.
+
 ## Upgrades
 
 If you are upgrading from a version before 0.4.0, reindex the older tracing data to work with newer queries
@@ -360,6 +400,12 @@ If you are upgrading from 0.8.x, add the release line fields to the existing tra
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/openchoreo/community-modules/refs/heads/main/observability-tracing-opensearch/scripts/upgrade-to-0-9.sh | bash
+```
+
+If you are upgrading from 0.10.x or earlier to run on OpenRiti, add the `openriti.dev/` fields to the existing trace indices, so spans written to them can be found by those fields. See [OpenRiti](#openriti).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/openchoreo/community-modules/refs/heads/main/observability-tracing-opensearch/scripts/upgrade-to-0-11.sh | bash
 ```
 
 ### Upgrading to OpenSearch 3.9.0

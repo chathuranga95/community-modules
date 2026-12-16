@@ -22,7 +22,7 @@ data:
         http:
           auth:
             authenticator: basicauth/opensearch
-          endpoint: https://opensearch.openchoreo-observability-plane.svc.cluster.local:9200
+          endpoint: https://opensearch.{{ .Release.Namespace }}.svc.cluster.local:9200
           tls:
             insecure_skip_verify: true
         sending_queue:

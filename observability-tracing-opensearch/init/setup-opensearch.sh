@@ -108,6 +108,27 @@ otelTracesIndexTemplate='
             "openchoreo.dev/release-line-component-uid": {
               "type": "keyword"
             },
+            "openriti.dev/component-uid": {
+              "type": "keyword"
+            },
+            "openriti.dev/environment-uid": {
+              "type": "keyword"
+            },
+            "openriti.dev/namespace": {
+              "type": "keyword"
+            },
+            "openriti.dev/project-uid": {
+              "type": "keyword"
+            },
+            "openriti.dev/release-line": {
+              "type": "keyword"
+            },
+            "openriti.dev/release-line-uid": {
+              "type": "keyword"
+            },
+            "openriti.dev/release-line-component-uid": {
+              "type": "keyword"
+            },
             "service.name": {
               "type": "keyword"
             }

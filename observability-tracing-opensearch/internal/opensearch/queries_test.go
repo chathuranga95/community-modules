@@ -310,11 +310,8 @@ func TestBuildTracesQuery_WithNamespaceOnly(t *testing.T) {
 	// Find the namespace term filter
 	foundNamespace := false
 	for _, f := range filters {
-		filter := f.(map[string]interface{})
-		if term, ok := filter["term"].(map[string]interface{}); ok {
-			if term["resource.openchoreo.dev/namespace"] == "choreo-prod-abcd1234-ns" {
-				foundNamespace = true
-			}
+		if b, _ := json.Marshal(f); string(b) == labelTermFilterJSON("namespace", "choreo-prod-abcd1234-ns") {
+			foundNamespace = true
 		}
 	}
 	if !foundNamespace {
@@ -343,11 +340,8 @@ func TestBuildTracesQuery_WithEnvironmentUID(t *testing.T) {
 
 	foundEnv := false
 	for _, f := range filters {
-		filter := f.(map[string]interface{})
-		if term, ok := filter["term"].(map[string]interface{}); ok {
-			if term["resource.openchoreo.dev/environment-uid"] == "7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d" {
-				foundEnv = true
-			}
+		if b, _ := json.Marshal(f); string(b) == labelTermFilterJSON("environment-uid", "7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d") {
+			foundEnv = true
 		}
 	}
 	if !foundEnv {
@@ -376,11 +370,8 @@ func TestBuildTracesQuery_WithProjectUID(t *testing.T) {
 
 	foundProj := false
 	for _, f := range filters {
-		filter := f.(map[string]interface{})
-		if term, ok := filter["term"].(map[string]interface{}); ok {
-			if term["resource.openchoreo.dev/project-uid"] == "f47ac10b-58cc-4372-a567-0e02b2c3d479" {
-				foundProj = true
-			}
+		if b, _ := json.Marshal(f); string(b) == labelTermFilterJSON("project-uid", "f47ac10b-58cc-4372-a567-0e02b2c3d479") {
+			foundProj = true
 		}
 	}
 	if !foundProj {

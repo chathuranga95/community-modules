@@ -45,34 +45,7 @@ func BuildTracesQuery(params TracesRequestParams) map[string]interface{} {
 		})
 	}
 
-	if filter := componentScopeFilter(params.ComponentUIDs, params.ReleaseLineUID, params.AllReleaseLines); filter != nil {
-		filterConditions = append(filterConditions, filter)
-	}
-
-	// Add EnvironmentUID filter if present
-	if params.EnvironmentUID != "" {
-		filterConditions = append(filterConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				"resource.openchoreo.dev/environment-uid": params.EnvironmentUID,
-			},
-		})
-	}
-
-	if params.ProjectUID != "" {
-		filterConditions = append(filterConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				"resource.openchoreo.dev/project-uid": params.ProjectUID,
-			},
-		})
-	}
-
-	if params.Namespace != "" {
-		filterConditions = append(filterConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				"resource.openchoreo.dev/namespace": params.Namespace,
-			},
-		})
-	}
+	filterConditions = append(filterConditions, scopeFilters(params)...)
 
 	query := map[string]interface{}{
 		"size": params.Limit,
@@ -113,34 +86,7 @@ func BuildTracesAggregationQuery(params TracesRequestParams) map[string]interfac
 		},
 	}
 
-	if filter := componentScopeFilter(params.ComponentUIDs, params.ReleaseLineUID, params.AllReleaseLines); filter != nil {
-		filterConditions = append(filterConditions, filter)
-	}
-
-	// Add EnvironmentUID filter if present
-	if params.EnvironmentUID != "" {
-		filterConditions = append(filterConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				"resource.openchoreo.dev/environment-uid": params.EnvironmentUID,
-			},
-		})
-	}
-
-	if params.ProjectUID != "" {
-		filterConditions = append(filterConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				"resource.openchoreo.dev/project-uid": params.ProjectUID,
-			},
-		})
-	}
-
-	if params.Namespace != "" {
-		filterConditions = append(filterConditions, map[string]interface{}{
-			"term": map[string]interface{}{
-				"resource.openchoreo.dev/namespace": params.Namespace,
-			},
-		})
-	}
+	filterConditions = append(filterConditions, scopeFilters(params)...)
 
 	sortOrder := params.SortOrder
 	if sortOrder == "" {
@@ -270,39 +216,91 @@ func BuildSpanDetailsQuery(traceID string, spanID string) map[string]interface{}
 	return query
 }
 
+// labelPrefixes are the prefixes a workload's labels may carry: openriti.dev/ on OpenRiti,
+// openchoreo.dev/ on OpenChoreo, and both while an installation migrates. The preferred one is
+// first.
+var labelPrefixes = []string{"openriti.dev/", "openchoreo.dev/"}
+
 const (
-	componentUIDAttribute            = "resource.openchoreo.dev/component-uid"
-	releaseLineUIDAttribute          = "resource.openchoreo.dev/release-line-uid"
-	releaseLineComponentUIDAttribute = "resource.openchoreo.dev/release-line-component-uid"
+	componentUIDLabel            = "component-uid"
+	environmentUIDLabel          = "environment-uid"
+	namespaceLabel               = "namespace"
+	projectUIDLabel              = "project-uid"
+	releaseLineUIDLabel          = "release-line-uid"
+	releaseLineComponentUIDLabel = "release-line-component-uid"
 )
 
+// labelClauses returns a clause of the given kind, such as term or terms, on the resource
+// attribute of each label under each prefix.
+func labelClauses(kind string, value interface{}, labels ...string) []map[string]interface{} {
+	clauses := make([]map[string]interface{}, 0, len(labels)*len(labelPrefixes))
+	for _, label := range labels {
+		for _, prefix := range labelPrefixes {
+			clauses = append(clauses, map[string]interface{}{kind: map[string]interface{}{"resource." + prefix + label: value}})
+		}
+	}
+	return clauses
+}
+
+// labelExistsClauses returns an exists clause on the resource attribute of the label under each
+// prefix.
+func labelExistsClauses(label string) []map[string]interface{} {
+	clauses := make([]map[string]interface{}, 0, len(labelPrefixes))
+	for _, prefix := range labelPrefixes {
+		clauses = append(clauses, map[string]interface{}{"exists": map[string]interface{}{"field": "resource." + prefix + label}})
+	}
+	return clauses
+}
+
+// anyOf matches a span that matches at least one of the clauses. A span that matches several
+// still counts once.
+func anyOf(clauses []map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{
+		"bool": map[string]interface{}{
+			"should":               clauses,
+			"minimum_should_match": 1,
+		},
+	}
+}
+
+// scopeFilters returns the filters on the component, environment, project and namespace of the
+// spans.
+func scopeFilters(params TracesRequestParams) []map[string]interface{} {
+	var filters []map[string]interface{}
+	if filter := componentScopeFilter(params.ComponentUIDs, params.ReleaseLineUID, params.AllReleaseLines); filter != nil {
+		filters = append(filters, filter)
+	}
+	if params.EnvironmentUID != "" {
+		filters = append(filters, anyOf(labelClauses("term", params.EnvironmentUID, environmentUIDLabel)))
+	}
+	if params.ProjectUID != "" {
+		filters = append(filters, anyOf(labelClauses("term", params.ProjectUID, projectUIDLabel)))
+	}
+	if params.Namespace != "" {
+		filters = append(filters, anyOf(labelClauses("term", params.Namespace, namespaceLabel)))
+	}
+	return filters
+}
+
 // componentScopeFilter matches spans of components by release line. The component UIDs alone keep
-// their main lines' spans, those with a component UID and no release line UID. A release line's
-// pods carry the component UID under another label than the main line's, so allLines matches
-// either and covers every line. One release line matches on its UID alone. Returns nil without a
-// component or a line.
+// their main lines' spans, those with a component UID and no release line UID under either prefix.
+// A release line's pods carry the component UID under another label than the main line's, so
+// allLines matches either and covers every line. One release line matches on its UID alone.
+// Returns nil without a component or a line.
 func componentScopeFilter(componentUIDs []string, releaseLineUID string, allLines bool) map[string]interface{} {
 	if releaseLineUID != "" {
-		return map[string]interface{}{"term": map[string]interface{}{releaseLineUIDAttribute: releaseLineUID}}
+		return anyOf(labelClauses("term", releaseLineUID, releaseLineUIDLabel))
 	}
 	if len(componentUIDs) == 0 {
 		return nil
 	}
 	if allLines {
-		return map[string]interface{}{
-			"bool": map[string]interface{}{
-				"should": []map[string]interface{}{
-					{"terms": map[string]interface{}{componentUIDAttribute: componentUIDs}},
-					{"terms": map[string]interface{}{releaseLineComponentUIDAttribute: componentUIDs}},
-				},
-				"minimum_should_match": 1,
-			},
-		}
+		return anyOf(labelClauses("terms", componentUIDs, componentUIDLabel, releaseLineComponentUIDLabel))
 	}
 	return map[string]interface{}{
 		"bool": map[string]interface{}{
-			"filter":   []map[string]interface{}{{"terms": map[string]interface{}{componentUIDAttribute: componentUIDs}}},
-			"must_not": []map[string]interface{}{{"exists": map[string]interface{}{"field": releaseLineUIDAttribute}}},
+			"filter":   []map[string]interface{}{anyOf(labelClauses("terms", componentUIDs, componentUIDLabel))},
+			"must_not": labelExistsClauses(releaseLineUIDLabel),
 		},
 	}
 }

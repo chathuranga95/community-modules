@@ -62,17 +62,11 @@ func ParseSpanEntry(hit Hit) Span {
 	var componentUID, projectUID string
 	if resource, ok := source["resource"].(map[string]interface{}); ok {
 		// A release line's pods carry the component UID under their own label.
-		for _, key := range []string{"openchoreo.dev/component-uid", "openchoreo.dev/release-line-component-uid"} {
-			if str, ok := resource[key].(string); ok && str != "" {
-				componentUID = str
-				break
-			}
+		componentUID = resourceLabel(resource, componentUIDLabel)
+		if componentUID == "" {
+			componentUID = resourceLabel(resource, releaseLineComponentUIDLabel)
 		}
-		if val, ok := resource["openchoreo.dev/project-uid"]; ok {
-			if str, ok := val.(string); ok {
-				projectUID = str
-			}
-		}
+		projectUID = resourceLabel(resource, projectUIDLabel)
 	}
 
 	// Extract attributes
@@ -104,6 +98,17 @@ func ParseSpanEntry(hit Hit) Span {
 	}
 
 	return entry
+}
+
+// resourceLabel returns the value of a workload label in a span's resource attributes, under the
+// openriti.dev/ prefix if set there, else under openchoreo.dev/.
+func resourceLabel(resource map[string]interface{}, label string) string {
+	for _, prefix := range labelPrefixes {
+		if str, ok := resource[prefix+label].(string); ok && str != "" {
+			return str
+		}
+	}
+	return ""
 }
 
 // DetermineSpanStatus derives a span's execution status.

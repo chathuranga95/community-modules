@@ -23,7 +23,7 @@ func TestTraceQueries_ReleaseLine(t *testing.T) {
 				Namespace: "default", ComponentUIDs: []string{"comp-uid"}, Limit: 10,
 			}
 			b, _ := json.Marshal(build(params))
-			if got := string(b); !strings.Contains(got, `"must_not":[{"exists":{"field":"resource.openchoreo.dev/release-line-uid"}}]`) ||
+			if got := string(b); !strings.Contains(got, `"must_not":[{"exists":{"field":"resource.openriti.dev/release-line-uid"}},{"exists":{"field":"resource.openchoreo.dev/release-line-uid"}}]`) ||
 				strings.Contains(got, "release-line-component-uid") {
 				t.Errorf("a component query must cover its main line only: %s", got)
 			}

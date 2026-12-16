@@ -144,6 +144,10 @@ openSearchCluster:
 
   credentialsSecretName: ""
 
+  # cert-manager Issuer, in the release namespace, that signs the OpenSearch certificates: the
+  # observability plane's CA Issuer. On OpenRiti, it is openriti-observability-plane-ca-issuer.
+  issuerName: "openchoreo-observability-plane-ca-issuer"
+
   internalUsers: |
     # This is the internal user database
     # The hash value is a bcrypt hash and can be generated with plugin/tools/hash.sh

@@ -1,4 +1,6 @@
 {{- if .Values.openSearchCluster.enabled }}
+{{- /* issuerName may be absent from values reused from an earlier release */}}
+{{- $issuerName := .Values.openSearchCluster.issuerName | default "openchoreo-observability-plane-ca-issuer" }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -9,7 +11,7 @@ spec:
     encoding: PKCS8
   secretName: opensearch-admin
   issuerRef:
-    name: openchoreo-observability-plane-ca-issuer
+    name: {{ $issuerName }}
     kind: Issuer
   commonName: "admin"
   subject:
@@ -26,7 +28,7 @@ metadata:
 spec:
   secretName: opensearch-http
   issuerRef:
-    name: openchoreo-observability-plane-ca-issuer
+    name: {{ $issuerName }}
     kind: Issuer
   commonName: "opensearch"
   subject:
@@ -54,7 +56,7 @@ metadata:
 spec:
   secretName: opensearch-transport
   issuerRef:
-    name: openchoreo-observability-plane-ca-issuer
+    name: {{ $issuerName }}
     kind: Issuer
   commonName: "opensearch"
   subject:
