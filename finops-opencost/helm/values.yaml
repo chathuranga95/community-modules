@@ -10,7 +10,8 @@ opencost:
   opencost:
     prometheus:
       internal:
-        namespaceName: openchoreo-observability-plane
+        # The Prometheus metrics module's Prometheus, installed in this release's namespace.
+        namespaceName: "{{ .Release.Namespace }}"
         serviceName: openchoreo-observability-prometheus
         port: 9091
 

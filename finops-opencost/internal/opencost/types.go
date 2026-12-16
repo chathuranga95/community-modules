@@ -5,20 +5,36 @@ package opencost
 
 import "time"
 
-// OpenCost sanitizes Kubernetes label keys by replacing dots and dashes with
-// underscores, so the openchoreo.dev/* labels are stored under these keys.
+// OpenCost stores a Kubernetes label key with every character other than a letter, digit or
+// underscore replaced by an underscore: openriti.dev/component-uid is openriti_dev_component_uid.
 const (
-	LabelNamespace      = "openchoreo_dev_namespace"
-	LabelProject        = "openchoreo_dev_project"
-	LabelProjectUID     = "openchoreo_dev_project_uid"
-	LabelComponent      = "openchoreo_dev_component"
-	LabelComponentUID   = "openchoreo_dev_component_uid"
-	LabelEnvironment    = "openchoreo_dev_environment"
-	LabelEnvironmentUID = "openchoreo_dev_environment_uid"
-	LabelReleaseLineUID = "openchoreo_dev_release_line_uid"
+	labelPrefix       = "openriti_dev_"
+	legacyLabelPrefix = "openchoreo_dev_"
+)
+
+// Label is a workload label, stored under its openriti.dev/ key on OpenRiti and its
+// openchoreo.dev/ key on OpenChoreo. Pods of an install migrating to OpenRiti carry either or both.
+type Label struct {
+	Key       string
+	LegacyKey string
+}
+
+func newLabel(name string) Label {
+	return Label{Key: labelPrefix + name, LegacyKey: legacyLabelPrefix + name}
+}
+
+var (
+	LabelNamespace      = newLabel("namespace")
+	LabelProject        = newLabel("project")
+	LabelProjectUID     = newLabel("project_uid")
+	LabelComponent      = newLabel("component")
+	LabelComponentUID   = newLabel("component_uid")
+	LabelEnvironment    = newLabel("environment")
+	LabelEnvironmentUID = newLabel("environment_uid")
+	LabelReleaseLineUID = newLabel("release_line_uid")
 	// LabelReleaseLineComponentUID is the component UID on a release line's pods, which don't
 	// carry LabelComponentUID.
-	LabelReleaseLineComponentUID = "openchoreo_dev_release_line_component_uid"
+	LabelReleaseLineComponentUID = newLabel("release_line_component_uid")
 )
 
 type AllocationResponse struct {
@@ -51,6 +67,10 @@ type Window struct {
 	End   time.Time `json:"end"`
 }
 
-func (a Allocation) Label(key string) string {
-	return a.Properties.Labels[key]
+// Label reads a label's value, preferring its openriti.dev/ key.
+func (a Allocation) Label(l Label) string {
+	if v := a.Properties.Labels[l.Key]; v != "" {
+		return v
+	}
+	return a.Properties.Labels[l.LegacyKey]
 }

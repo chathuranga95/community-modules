@@ -257,8 +257,17 @@ func TestAllocationComponentUID(t *testing.T) {
 		labels map[string]string
 		want   string
 	}{
-		{"main line pod", map[string]string{opencost.LabelComponentUID: "comp-1"}, "comp-1"},
-		{"release line pod", map[string]string{opencost.LabelReleaseLineUID: "line-1", opencost.LabelReleaseLineComponentUID: "comp-1"}, "comp-1"},
+		{"main line pod", map[string]string{opencost.LabelComponentUID.LegacyKey: "comp-1"}, "comp-1"},
+		{"release line pod", map[string]string{
+			opencost.LabelReleaseLineUID.LegacyKey: "line-1", opencost.LabelReleaseLineComponentUID.LegacyKey: "comp-1",
+		}, "comp-1"},
+		{"OpenRiti main line pod", map[string]string{opencost.LabelComponentUID.Key: "comp-1"}, "comp-1"},
+		{"OpenRiti release line pod", map[string]string{
+			opencost.LabelReleaseLineUID.Key: "line-1", opencost.LabelReleaseLineComponentUID.Key: "comp-1",
+		}, "comp-1"},
+		{"main line pod with both keys", map[string]string{
+			opencost.LabelComponentUID.Key: "comp-1", opencost.LabelComponentUID.LegacyKey: "comp-1",
+		}, "comp-1"},
 		{"pod of no component", map[string]string{}, ""},
 	}
 	for _, tt := range tests {
