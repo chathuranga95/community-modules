@@ -46,7 +46,7 @@ helm upgrade --install observability-events-otel-collector \
   oci://cr.openriti.dev/openriti-platform/helm-charts/observability-events-otel-collector \
   --create-namespace \
   --namespace openriti-observability-plane \
-  --version 0.3.0
+  --version 0.4.0
 ```
 
 Out of the box the collector enriches events and prints them to its pod log via
@@ -67,12 +67,12 @@ and Azure auth extensions.
 
 ### OpenSearch
 
-Compatible with `observability-logs-opensearch` community module (>= version 0.6.1):
+Compatible with `observability-logs-opensearch` community module (>= version 0.10.0):
 
 ```bash
 helm upgrade --install observability-events-otel-collector \
   oci://cr.openriti.dev/openriti-platform/helm-charts/observability-events-otel-collector \
-  --namespace openriti-observability-plane --version 0.3.0 \
+  --namespace openriti-observability-plane --version 0.4.0 \
   -f - <<'EOF'
 collector:
   extraEnv: &opensearchEnv
@@ -210,12 +210,12 @@ exporters:
 
 ### OpenObserve (native OTLP/HTTP)
 
-Compatible with `observability-logs-openobserve` community module (>= version 0.5.0):
+Compatible with `observability-logs-openobserve` community module (>= version 0.10.0):
 
 ```bash
 helm upgrade --install observability-events-otel-collector \
   oci://cr.openriti.dev/openriti-platform/helm-charts/observability-events-otel-collector \
-  --namespace openriti-observability-plane --create-namespace --version 0.3.0 \
+  --namespace openriti-observability-plane --create-namespace --version 0.4.0 \
   -f - <<'EOF'
 collector:
   extraEnv:
@@ -370,7 +370,7 @@ and DCR.
 ```bash
 helm upgrade --install observability-events-otel-collector \
   oci://cr.openriti.dev/openriti-platform/helm-charts/observability-events-otel-collector \
-  --namespace openriti-observability-plane --create-namespace --version 0.3.0 \
+  --namespace openriti-observability-plane --create-namespace --version 0.4.0 \
   -f - <<EOF
 serviceAccount:
   annotations:
@@ -453,7 +453,7 @@ no separate mechanism is needed for `${env:...}`:
 ```bash
 helm upgrade --install observability-events-otel-collector \
   oci://cr.openriti.dev/openriti-platform/helm-charts/observability-events-otel-collector \
-  --namespace openriti-observability-plane --version 0.3.0 \
+  --namespace openriti-observability-plane --version 0.4.0 \
   -f - <<'EOF'
 collector:
   extraEnv:
@@ -564,7 +564,7 @@ persistence:
 ```bash
 helm upgrade --install observability-events-otel-collector \
   oci://cr.openriti.dev/openriti-platform/helm-charts/observability-events-otel-collector \
-  --namespace openriti-observability-plane --version 0.3.0 --reuse-values \
+  --namespace openriti-observability-plane --version 0.4.0 --reuse-values \
   --set persistence.enabled=true \
   --set persistence.storageClassName=<your-storage-class>
 ```
@@ -613,7 +613,7 @@ make docker-build  # container image (override DOCKER=... for a nerdctl wrapper)
 > version of OpenRiti. Refer to the table below for the version matching your
 > OpenRiti installation.
 
-| Module Version | OpenRiti Version |
-| -------------- | ------------------ |
-| >= v0.3.x      | >= v1.4.x          |
-| >= v0.1.x      | >= v1.2.x          |
+| OpenRiti Version | Module Version |
+| ---------------- | -------------- |
+| v1.4.0 and later | 0.4.x          |
+| v1.2.x - v1.3.x  | 0.1.x, 0.2.x   |
