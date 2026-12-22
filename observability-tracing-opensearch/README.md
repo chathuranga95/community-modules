@@ -389,7 +389,7 @@ Bundled upstream Helm charts:
 
 | OpenRiti Version | Module Version |
 | ------------------ | -------------- |
-| 1.4.0 and later    | 0.9.x, 0.10.x  |
+| 1.4.0 and later    | 0.11.x         |
 | 1.2.x - 1.3.x      | 0.6.x, 0.8.x   |
 | 1.1.x              | 0.4.x          |
 | 1.0.x              | 0.3.x          |
